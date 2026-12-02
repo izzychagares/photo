@@ -1,8 +1,18 @@
-# flock 🐦
+# myphoto 📸
 
-![Albums](docs/screenshots/2-albums.png)
+<p>
+  <img src="docs/screenshots/2-feed.png" width="220" alt="Feed">
+  <img src="docs/screenshots/3-add-photos.png" width="220" alt="Add photos">
+  <img src="docs/screenshots/4-leaderboard.png" width="220" alt="Leaderboard">
+</p>
 
-Shared photo albums for your friends: create albums, drop in photos, tag who's in them, and see who shares the most.
+Shared photo albums for your friends. Five tabs:
+
+- **Feed**: the newest photos from everyone; like them (tap ♥ or double-tap the photo) and save favourites to your private Saved list.
+- **Albums**: create albums and browse them; drop photos straight into an album.
+- **Add** (the big button): pick an album, then choose photos from your camera roll or take one.
+- **People**: tag who's in a photo and see every shot they're in.
+- **Leaders**: who uploads the most.
 
 ## Run it locally
 
@@ -17,7 +27,7 @@ Requires Node 22.13+ (uses the built-in `node:sqlite`, so there are no native mo
 ## Preview in Claude
 
 `cd client && npm run build:preview` builds the whole app into one HTML file
-(`client/dist-preview/flock-preview.html`) that runs with no server: data and photos
+(`client/dist-preview/myphoto-preview.html`) that runs with no server: data and photos
 live in the browser (IndexedDB). That file is what gets published as the claude.ai
 artifact preview. The normal `npm run dev` app is unaffected.
 
@@ -27,7 +37,7 @@ artifact preview. The normal `npm run dev` app is unaffected.
 |---------|--------|
 | Web     | React 19 · Vite · TypeScript · Tailwind CSS v4 · TanStack Query · React Router · lucide icons |
 | API     | Express 5 · Multer (uploads) · `node:sqlite` · run with `tsx` |
-| Storage | `server/data/flock.db` + `server/data/uploads/` (git-ignored) |
+| Storage | `server/data/myphoto.db` + `server/data/uploads/` (git-ignored) |
 
 ## Layout
 

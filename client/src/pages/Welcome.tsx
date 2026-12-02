@@ -18,11 +18,11 @@ export function Welcome() {
   return (
     <div className="flex min-h-dvh items-center justify-center p-4">
       <div className="animate-fade-up w-full max-w-sm text-center">
-        <img src={logo} alt="" className="mx-auto mb-6 size-16 rotate-[-6deg]" />
-        <h1 className="text-4xl font-extrabold tracking-tight">flock</h1>
-        <p className="mt-2 text-black/55">Every photo from every friend, in one place.</p>
+        <img src={logo} alt="" className="mx-auto mb-6 size-20 rotate-[-6deg] drop-shadow-[0_10px_20px_rgba(255,79,154,0.35)]" />
+        <h1 className="text-4xl font-extrabold tracking-tight">myphoto</h1>
+        <p className="mt-2 text-black/55">Every pic from every friend, all in one place 💛</p>
         {isPreview && (
-          <p className="mx-auto mt-4 w-fit rounded-full bg-sun/30 px-3 py-1 text-xs font-semibold">
+          <p className="mx-auto mt-4 w-fit rounded-full bg-sun/50 px-3 py-1 text-xs font-semibold">
             Preview · photos stay in this browser
           </p>
         )}
@@ -33,7 +33,7 @@ export function Welcome() {
             <div className="flex flex-wrap justify-center gap-3">
               {users.map((u) => (
                 <button key={u.id} onClick={() => setUserId(u.id)}
-                  className="flex flex-col items-center gap-1 rounded-2xl p-2 transition hover:-translate-y-0.5 hover:bg-white">
+                  className="flex flex-col items-center gap-1 rounded-2xl p-2 transition hover:-translate-y-0.5 hover:bg-white/70">
                   <Avatar name={u.name} color={u.color} size={48} />
                   <span className="text-xs font-semibold">{u.name}</span>
                 </button>
@@ -44,9 +44,9 @@ export function Welcome() {
 
         <form className="mt-10 flex gap-2" onSubmit={(e) => { e.preventDefault(); if (name.trim()) create.mutate(name.trim()) }}>
           <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name"
-            className="min-w-0 flex-1 rounded-full border border-black/10 bg-white px-5 py-3 outline-none focus:border-ink" />
+            className="min-w-0 flex-1 rounded-full border border-black/10 bg-white px-5 py-3 outline-none focus:border-pink" />
           <button disabled={!name.trim() || create.isPending}
-            className="rounded-full bg-ink px-5 text-white transition active:scale-95 disabled:opacity-30">
+            className="rounded-full bg-pink px-5 text-white shadow-lg shadow-pink/30 transition active:scale-95 disabled:opacity-30">
             <ArrowRight className="size-5" />
           </button>
         </form>

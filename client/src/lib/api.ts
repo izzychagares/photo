@@ -4,6 +4,9 @@ export type Photo = {
   id: string; albumId: string; url: string; originalName: string; size: number; createdAt: number
   uploaderId: string | null; uploaderName: string | null; uploaderColor: string | null; people: Person[]
 }
+export type FeedPhoto = Photo & {
+  albumName: string; albumEmoji: string; likeCount: number; liked: boolean; saved: boolean
+}
 export type AlbumSummary = {
   id: string; name: string; emoji: string; createdAt: number
   photoCount: number; contributorCount: number; covers: string[]
@@ -47,6 +50,9 @@ const httpApi = {
   people: () => req<PersonSummary[]>('/api/people'),
   person: (id: string) => req<{ id: string; name: string; photos: Photo[] }>(`/api/people/${id}`),
   leaderboard: () => req<LeaderRow[]>('/api/leaderboard'),
+  feed: (savedOnly = false) => req<FeedPhoto[]>(`/api/feed${savedOnly ? '?saved=1' : ''}`),
+  setLiked: (photoId: string, on: boolean) => req<void>(`/api/photos/${photoId}/like`, { method: on ? 'POST' : 'DELETE' }),
+  setSaved: (photoId: string, on: boolean) => req<void>(`/api/photos/${photoId}/save`, { method: on ? 'POST' : 'DELETE' }),
   /** Saves the original file to the viewer's device. */
   download: async (photo: Photo) => {
     const a = document.createElement('a')

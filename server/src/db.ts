@@ -6,7 +6,7 @@ export const DATA_DIR = path.resolve(import.meta.dirname, "../data");
 export const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
-export const db = new DatabaseSync(path.join(DATA_DIR, "flock.db"));
+export const db = new DatabaseSync(path.join(DATA_DIR, "myphoto.db"));
 
 db.exec(`
   PRAGMA foreign_keys = ON;
@@ -55,4 +55,20 @@ db.exec(`
     box       TEXT,
     PRIMARY KEY (photo_id, person_id)
   );
+
+  CREATE TABLE IF NOT EXISTS likes (
+    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    photo_id   TEXT NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+    PRIMARY KEY (user_id, photo_id)
+  );
+
+  -- Private bookmarks: only the saver sees them
+  CREATE TABLE IF NOT EXISTS saves (
+    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    photo_id   TEXT NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+    PRIMARY KEY (user_id, photo_id)
+  );
+  CREATE INDEX IF NOT EXISTS likes_photo ON likes(photo_id);
 `);

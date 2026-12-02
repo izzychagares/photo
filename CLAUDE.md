@@ -1,4 +1,4 @@
-# flock — shared photo albums
+# myphoto — shared photo albums
 
 React + Vite client (`client/`) and Express + `node:sqlite` API (`server/`). See README.md for stack and layout.
 
@@ -10,7 +10,9 @@ React + Vite client (`client/`) and Express + `node:sqlite` API (`server/`). See
 - Typecheck: `cd client && npx tsc -b` and `cd server && npx tsc`
 
 ## Conventions
-- Vibe: clean, minimal, delightful. Tailwind v4 with theme tokens in `client/src/index.css` (`ink`, `paper`, `sun`, `coral`, `animate-pop`, `animate-fade-up`). Rounded-full buttons, rounded-3xl cards, small celebratory toasts.
+- Vibe: inviting, Gen Z, light yellows and pinks. Tailwind v4 tokens in `client/src/index.css`: `ink` (plum text), `paper` (cream), `butter`/`sun` (yellows), `blush` (light pink), `pink` (primary actions, likes), `coral` (destructive). Rounded-full pink buttons, ~28px-radius cards, playful toasts (`lib/cheers.ts`).
+- Logo: camera with a heart lens, `client/src/assets/logo.svg` (also `public/favicon.svg`).
+- Navigation: floating bottom tab bar in `Layout.tsx`: Feed `/`, Albums `/albums`, Add `/add` (big centre button), People `/people`, Leaders `/leaderboard`.
 - Data fetching via TanStack Query; API calls live in `client/src/lib/api.ts`.
 - Auth is a placeholder: `x-user-id` header from a localStorage profile. Don't treat it as secure.
 - `server/data/` (DB + uploads) is local-only and git-ignored.

@@ -51,10 +51,10 @@ const palettes = [
 ];
 const sizes = [[800, 600], [600, 800], [800, 800], [900, 600]];
 
-db.exec("DELETE FROM photo_people; DELETE FROM people; DELETE FROM photos; DELETE FROM albums; DELETE FROM users;");
+db.exec("DELETE FROM likes; DELETE FROM saves; DELETE FROM photo_people; DELETE FROM people; DELETE FROM photos; DELETE FROM albums; DELETE FROM users;");
 for (const f of fs.readdirSync(UPLOAD_DIR)) fs.rmSync(path.join(UPLOAD_DIR, f));
 
-const users = [["Maya", "#ff6b6b"], ["Leo", "#1c7ed6"], ["Priya", "#7048e8"], ["Sam", "#37b24d"], ["Jordan", "#f59f00"]]
+const users = [["Maya", "#ff5c8a"], ["Leo", "#3d8bff"], ["Priya", "#9b6bff"], ["Sam", "#22b8a0"], ["Jordan", "#ff9447"]]
   .map(([name, color]) => ({ id: nanoid(10), name, color }));
 for (const u of users) db.prepare("INSERT INTO users (id, name, color) VALUES (?, ?, ?)").run(u.id, u.name, u.color);
 
@@ -85,6 +85,7 @@ for (const a of albums) {
                 VALUES (?, ?, ?, ?, ?, 'image/png', ?, ?)`).run(photoId, albumId, pick().id, filename, `IMG_${1000 + i}.png`, buf.length, t);
     const tagged = new Set(Array.from({ length: Math.floor(Math.random() * 3) }, () => personIds[Math.floor(Math.random() * personIds.length)]));
     for (const pid of tagged) db.prepare("INSERT INTO photo_people (photo_id, person_id) VALUES (?, ?)").run(photoId, pid);
+    for (const u of users) if (Math.random() < 0.45) db.prepare("INSERT INTO likes (user_id, photo_id) VALUES (?, ?)").run(u.id, photoId);
   }
 }
 console.log(`Seeded ${users.length} users, ${albums.length} albums, ${albums.reduce((s, a) => s + a.n, 0)} photos.`);

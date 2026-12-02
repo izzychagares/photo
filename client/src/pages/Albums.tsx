@@ -10,7 +10,7 @@ const EMOJIS = ['📷', '🌊', '🎂', '🥾', '🦃', '🎉', '✈️', '🏖�
 
 function Cover({ covers, emoji }: { covers: string[]; emoji: string }) {
   if (covers.length === 0)
-    return <div className="flex aspect-square items-center justify-center bg-black/5 text-5xl">{emoji}</div>
+    return <div className="flex aspect-square items-center justify-center bg-gradient-to-br from-butter to-blush text-5xl">{emoji}</div>
   if (covers.length < 4) return <img src={covers[0]} alt="" className="aspect-square w-full object-cover" />
   return (
     <div className="grid aspect-square grid-cols-2 grid-rows-2 gap-0.5 overflow-hidden">
@@ -62,7 +62,7 @@ export function Albums() {
           <p className="mt-1 text-black/50">{albums.reduce((s, a) => s + a.photoCount, 0)} photos shared so far</p>
         </div>
         <button onClick={() => setOpen(true)}
-          className="flex items-center gap-2 rounded-full bg-ink px-5 py-3 text-sm font-bold text-white shadow-lg transition hover:scale-105 active:scale-95">
+          className="flex items-center gap-2 rounded-full bg-pink px-5 py-3 text-sm font-bold text-white shadow-lg shadow-pink/30 transition hover:scale-105 active:scale-95">
           <Plus className="size-4" /> New album
         </button>
       </div>
@@ -78,15 +78,15 @@ export function Albums() {
         <h2 className="text-xl font-extrabold">New album</h2>
         <form className="mt-5 space-y-5" onSubmit={(e) => { e.preventDefault(); if (name.trim()) create.mutate() }}>
           <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Summer in Lisbon"
-            className="w-full rounded-2xl border border-black/10 px-4 py-3 outline-none focus:border-ink" />
+            className="w-full rounded-2xl border border-black/10 px-4 py-3 outline-none focus:border-pink" />
           <div className="grid grid-cols-6 gap-2">
             {EMOJIS.map((e) => (
               <button type="button" key={e} onClick={() => setEmoji(e)}
-                className={`aspect-square rounded-xl text-2xl transition ${emoji === e ? 'scale-110 bg-sun/40' : 'hover:bg-black/5'}`}>{e}</button>
+                className={`aspect-square rounded-xl text-2xl transition ${emoji === e ? 'scale-110 bg-sun/60' : 'hover:bg-black/5'}`}>{e}</button>
             ))}
           </div>
           <button disabled={!name.trim() || create.isPending}
-            className="w-full rounded-full bg-ink py-3 font-bold text-white transition active:scale-95 disabled:opacity-30">
+            className="w-full rounded-full bg-pink py-3 font-bold text-white transition active:scale-95 disabled:opacity-30">
             Create album
           </button>
         </form>

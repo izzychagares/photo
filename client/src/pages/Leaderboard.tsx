@@ -44,7 +44,7 @@ export function Leaderboard() {
 
       <ol className="space-y-2">
         {rows.map((r, i) => (
-          <li key={r.id} className={`animate-fade-up flex items-center gap-4 rounded-2xl p-3 ${r.id === user?.id ? 'bg-sun/25 ring-1 ring-sun' : 'bg-white ring-1 ring-black/5'}`}
+          <li key={r.id} className={`animate-fade-up flex items-center gap-4 rounded-2xl p-3 ${r.id === user?.id ? 'bg-butter ring-2 ring-sun' : 'bg-white/80 ring-1 ring-black/5'}`}
             style={{ animationDelay: `${300 + i * 40}ms` }}>
             <span className="w-6 text-center font-extrabold text-black/40">{i + 1}</span>
             <Avatar name={r.name} color={r.color} size={36} />

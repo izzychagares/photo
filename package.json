@@ -1,5 +1,5 @@
 {
-  "name": "flock",
+  "name": "myphoto",
   "private": true,
   "scripts": {
     "setup": "npm install && npm --prefix server install && npm --prefix client install",

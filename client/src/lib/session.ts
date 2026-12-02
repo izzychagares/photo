@@ -1,4 +1,4 @@
-const USER_KEY = 'flock.userId'
+const USER_KEY = 'myphoto.userId'
 let memory: string | null = null
 
 export const getStoredUserId = () => {

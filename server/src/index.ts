@@ -9,7 +9,7 @@ const app = express();
 app.use(express.json());
 app.use("/uploads", express.static(UPLOAD_DIR, { maxAge: "1y", immutable: true }));
 
-const COLORS = ["#ff6b6b", "#f59f00", "#37b24d", "#1c7ed6", "#7048e8", "#e64980", "#0ca678", "#f76707"];
+const COLORS = ["#ff5c8a", "#ff9447", "#9b6bff", "#22b8a0", "#3d8bff", "#e85ad8", "#f2b705", "#ff6b6b"];
 const ALLOWED = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/heic", "image/avif"]);
 
 const upload = multer({
@@ -143,6 +143,32 @@ app.delete("/api/photos/:id/people/:personId", requireUser, (req, res) => {
   res.status(204).end();
 });
 
+// --- feed: newest photos everywhere, with likes and the viewer's saves --------
+app.get("/api/feed", (req, res) => {
+  const me = userId(req);
+  const savedOnly = req.query.saved === "1";
+  const photos = db.prepare(`
+    SELECT ${photoRow}, a.name AS albumName, a.emoji AS albumEmoji,
+           (SELECT COUNT(*) FROM likes WHERE photo_id = p.id) AS likeCount,
+           EXISTS (SELECT 1 FROM likes WHERE photo_id = p.id AND user_id = ?) AS liked,
+           EXISTS (SELECT 1 FROM saves WHERE photo_id = p.id AND user_id = ?) AS saved
+    FROM photos p JOIN albums a ON a.id = p.album_id LEFT JOIN users u ON u.id = p.uploaded_by
+    ${savedOnly ? "JOIN saves s ON s.photo_id = p.id AND s.user_id = ?" : ""}
+    ORDER BY ${savedOnly ? "s.created_at" : "p.created_at"} DESC, p.rowid DESC LIMIT 100`)
+    .all(...(savedOnly ? [me, me, me] : [me, me])) as any[];
+  res.json(withPeople(photos.map((p) => ({ ...p, liked: !!p.liked, saved: !!p.saved }))));
+});
+for (const [route, table] of [["like", "likes"], ["save", "saves"]] as const) {
+  app.post(`/api/photos/:id/${route}`, requireUser, (req, res) => {
+    db.prepare(`INSERT OR IGNORE INTO ${table} (user_id, photo_id) VALUES (?, ?)`).run(userId(req), String(req.params.id));
+    res.status(204).end();
+  });
+  app.delete(`/api/photos/:id/${route}`, requireUser, (req, res) => {
+    db.prepare(`DELETE FROM ${table} WHERE user_id = ? AND photo_id = ?`).run(userId(req), String(req.params.id));
+    res.status(204).end();
+  });
+}
+
 // --- leaderboard ----------------------------------------------------------
 app.get("/api/leaderboard", (_req, res) => {
   res.json(db.prepare(`
@@ -155,4 +181,4 @@ app.get("/api/leaderboard", (_req, res) => {
 });
 
 const PORT = Number(process.env.PORT ?? 3001);
-app.listen(PORT, () => console.log(`🐦 flock api on http://localhost:${PORT}`));
+app.listen(PORT, () => console.log(`📸 myphoto api on http://localhost:${PORT}`));

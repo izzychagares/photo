@@ -2,15 +2,34 @@
 
 @theme {
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --color-ink: #121212;
-  --color-paper: #faf8f5;
-  --color-sun: #ffd43b;
-  --color-coral: #ff6b6b;
+  --color-ink: #3b1f3a;      /* deep plum text */
+  --color-paper: #fffbef;    /* cream */
+  --color-butter: #fff1b8;   /* light yellow */
+  --color-sun: #ffe27a;      /* butter yellow accent */
+  --color-blush: #ffdbe9;    /* light pink */
+  --color-pink: #ff4f9a;     /* bubblegum: primary actions, likes */
+  --color-coral: #ff6b6b;    /* destructive */
   --animate-pop: pop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
   --animate-fade-up: fade-up 0.4s ease-out both;
+  --animate-heart: heart 0.9s ease-out both;
   @keyframes pop { from { transform: scale(0.85); opacity: 0 } to { transform: scale(1); opacity: 1 } }
   @keyframes fade-up { from { transform: translateY(8px); opacity: 0 } to { transform: none; opacity: 1 } }
+  @keyframes heart {
+    0% { transform: scale(0.2); opacity: 0 } 25% { transform: scale(1.15); opacity: 1 }
+    45% { transform: scale(0.95) } 70% { transform: scale(1); opacity: 1 } 100% { transform: scale(1.1); opacity: 0 }
+  }
 }
 
-body { @apply bg-paper text-ink antialiased; }
+body {
+  @apply text-ink antialiased;
+  background:
+    radial-gradient(900px 520px at -10% -10%, var(--color-butter) 0%, transparent 65%),
+    radial-gradient(900px 620px at 110% 105%, var(--color-blush) 0%, transparent 65%),
+    var(--color-paper);
+  background-attachment: fixed;
+  min-height: 100dvh;
+}
 button { cursor: pointer; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

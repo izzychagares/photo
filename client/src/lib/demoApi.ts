@@ -3,7 +3,7 @@
  * browser (IndexedDB, falling back to memory) so the app can run as a single
  * static page, e.g. a claude.ai artifact. Not used by the normal dev build.
  */
-import type { Album, AlbumSummary, Api, LeaderRow, Person, Photo, PersonSummary, User } from './api'
+import type { Album, AlbumSummary, Api, FeedPhoto, LeaderRow, Person, Photo, PersonSummary, User } from './api'
 import { getStoredUserId } from './session'
 
 type PhotoRow = { id: string; albumId: string; uploadedBy: string; originalName: string; size: number; createdAt: number }
@@ -13,14 +13,16 @@ type State = {
   photos: PhotoRow[]
   people: { id: string; name: string }[]
   tags: { photoId: string; personId: string }[]
+  likes: { userId: string; photoId: string }[]
+  saves: { userId: string; photoId: string; at: number }[]
 }
 
-const COLORS = ['#ff6b6b', '#f59f00', '#37b24d', '#1c7ed6', '#7048e8', '#e64980', '#0ca678', '#f76707']
+const COLORS = ['#ff5c8a', '#ff9447', '#9b6bff', '#22b8a0', '#3d8bff', '#e85ad8', '#f2b705', '#ff6b6b']
 const id = (n = 10) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('')
 const now = () => Math.floor(Date.now() / 1000)
 
 // --- persistence: one IndexedDB store holding the state JSON + one Blob per photo
-const DB_NAME = 'flock-preview'
+const DB_NAME = 'myphoto-preview'
 let idb: Promise<IDBDatabase | null> | null = null
 function openDb() {
   idb ??= new Promise((resolve) => {
@@ -87,10 +89,10 @@ function gradientPhoto(): Promise<Blob> {
 }
 
 async function seed(): Promise<State> {
-  const s: State = { users: [], albums: [], photos: [], people: [], tags: [] }
+  const s: State = { users: [], albums: [], photos: [], people: [], tags: [], likes: [], saves: [] }
   const t0 = now() - 20 * 86400
   ;['Maya', 'Leo', 'Priya', 'Sam', 'Jordan'].forEach((name, i) =>
-    s.users.push({ id: id(), name, color: COLORS[[0, 3, 4, 2, 1][i]], createdAt: t0 + i }))
+    s.users.push({ id: id(), name, color: COLORS[i], createdAt: t0 + i }))
   s.people = ['Maya', 'Leo', 'Priya', 'Sam', 'Jordan', 'Grandma Rosa'].map((name) => ({ id: id(), name }))
   const weights = [6, 4, 3, 2, 1]
   const uploader = () => { let r = Math.random() * 16; for (let i = 0; i < 5; i++) if ((r -= weights[i]) < 0) return s.users[i]; return s.users[0] }
@@ -108,6 +110,7 @@ async function seed(): Promise<State> {
       await kv('put', `img:${photoId}`, blob)
       for (const p of new Set(Array.from({ length: Math.floor(Math.random() * 3) }, () => pickOne(s.people))))
         s.tags.push({ photoId, personId: p.id })
+      for (const u of s.users) if (Math.random() < 0.45) s.likes.push({ userId: u.id, photoId })
     }
   }
   return s
@@ -116,7 +119,7 @@ async function seed(): Promise<State> {
 // --- state
 let state: Promise<State> | null = null
 const load = () => (state ??= kv<State>('get', 'state').then(async (s) => {
-  if (s) return s
+  if (s) return { ...s, likes: s.likes ?? [], saves: s.saves ?? [] }
   const fresh = await seed()
   await kv('put', 'state', fresh)
   return fresh
@@ -143,6 +146,8 @@ const newestFirst = (a: PhotoRow, b: PhotoRow) => b.createdAt - a.createdAt
 async function removePhotos(s: State, ids: Set<string>) {
   s.photos = s.photos.filter((p) => !ids.has(p.id))
   s.tags = s.tags.filter((t) => !ids.has(t.photoId))
+  s.likes = s.likes.filter((l) => !ids.has(l.photoId))
+  s.saves = s.saves.filter((l) => !ids.has(l.photoId))
   for (const pid of ids) {
     if (urls.has(pid)) URL.revokeObjectURL(urls.get(pid)!)
     urls.delete(pid); blobs.delete(pid)
@@ -242,6 +247,34 @@ export const demoApi: Api = {
         thisWeek: mine.filter((p) => p.createdAt >= weekAgo).length, albumCount: new Set(mine.map((p) => p.albumId)).size,
       }
     }).sort((a, b) => b.photoCount - a.photoCount)
+  },
+  feed: async (savedOnly = false) => {
+    const s = await load()
+    const uid = getStoredUserId()
+    const mySaves = new Map(s.saves.filter((x) => x.userId === uid).map((x) => [x.photoId, x.at]))
+    const rows = savedOnly
+      ? s.photos.filter((p) => mySaves.has(p.id)).sort((a, b) => mySaves.get(b.id)! - mySaves.get(a.id)!)
+      : [...s.photos].sort(newestFirst)
+    return Promise.all(rows.slice(0, 100).map(async (p): Promise<FeedPhoto> => {
+      const a = s.albums.find((x) => x.id === p.albumId)!
+      const likes = s.likes.filter((l) => l.photoId === p.id)
+      return {
+        ...(await toPhoto(s, p)), albumName: a?.name ?? '', albumEmoji: a?.emoji ?? '📷',
+        likeCount: likes.length, liked: likes.some((l) => l.userId === uid), saved: mySaves.has(p.id),
+      }
+    }))
+  },
+  setLiked: async (photoId, on) => {
+    const s = await load(); const u = await me(s)
+    s.likes = s.likes.filter((l) => !(l.userId === u.id && l.photoId === photoId))
+    if (on) s.likes.push({ userId: u.id, photoId })
+    await save()
+  },
+  setSaved: async (photoId, on) => {
+    const s = await load(); const u = await me(s)
+    s.saves = s.saves.filter((l) => !(l.userId === u.id && l.photoId === photoId))
+    if (on) s.saves.push({ userId: u.id, photoId, at: Date.now() })
+    await save()
   },
   download: async (photo) => {
     // Inside a claude.ai artifact, files are saved through the `downloads` capability.

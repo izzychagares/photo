@@ -68,7 +68,7 @@ export function Lightbox({ photos, index, onIndex, onClose }: {
           <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-black/40">In this photo</h3>
           <div className="flex flex-wrap gap-2">
             {photo.people.map((p) => (
-              <span key={p.id} className="flex items-center gap-1 rounded-full bg-sun/30 py-1 pl-3 pr-1 text-sm font-semibold">
+              <span key={p.id} className="flex items-center gap-1 rounded-full bg-blush py-1 pl-3 pr-1 text-sm font-semibold">
                 {p.name}
                 <button onClick={() => untag.mutate(p.id)} className="rounded-full p-0.5 hover:bg-black/10"><X className="size-3.5" /></button>
               </span>
@@ -77,14 +77,14 @@ export function Lightbox({ photos, index, onIndex, onClose }: {
           </div>
           <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); if (tagName.trim()) tag.mutate(tagName.trim()) }}>
             <input value={tagName} onChange={(e) => setTagName(e.target.value)} placeholder="Who's in it?"
-              className="min-w-0 flex-1 rounded-full border border-black/10 px-4 py-2 text-sm outline-none focus:border-ink" />
-            <button className="rounded-full bg-ink p-2 text-white disabled:opacity-30" disabled={!tagName.trim()}><Plus className="size-5" /></button>
+              className="min-w-0 flex-1 rounded-full border border-black/10 px-4 py-2 text-sm outline-none focus:border-pink" />
+            <button className="rounded-full bg-pink p-2 text-white disabled:opacity-30" disabled={!tagName.trim()}><Plus className="size-5" /></button>
           </form>
         </div>
 
         <div className="flex gap-2">
           <button onClick={() => download.mutate()} disabled={download.isPending}
-            className="flex flex-1 items-center justify-center gap-2 rounded-full bg-ink px-4 py-3 text-sm font-bold text-white transition hover:scale-[1.02] active:scale-95 disabled:opacity-60">
+            className="flex flex-1 items-center justify-center gap-2 rounded-full bg-pink px-4 py-3 text-sm font-bold text-white shadow-lg shadow-pink/30 transition hover:scale-[1.02] active:scale-95 disabled:opacity-60">
             <Download className="size-4" /> Download
           </button>
           <button onClick={confirmDelete.onClick} title="Delete"

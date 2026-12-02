@@ -15,7 +15,7 @@ export function AlbumPage() {
   const [open, setOpen] = useState<number | null>(null)
   const qc = useQueryClient()
   const nav = useNavigate()
-  const del = useMutation({ mutationFn: () => api.deleteAlbum(id), onSuccess: () => { qc.invalidateQueries(); nav('/') } })
+  const del = useMutation({ mutationFn: () => api.deleteAlbum(id), onSuccess: () => { qc.invalidateQueries(); nav('/albums') } })
   const confirmDelete = useConfirmTap(() => del.mutate())
 
   if (isError) return <div className="py-24 text-center text-black/50">Album not found.</div>
@@ -25,7 +25,7 @@ export function AlbumPage() {
 
   return (
     <>
-      <Link to="/" className="mb-4 inline-flex items-center gap-1 text-sm font-semibold text-black/50 hover:text-ink">
+      <Link to="/albums" className="mb-4 inline-flex items-center gap-1 text-sm font-semibold text-black/50 hover:text-ink">
         <ArrowLeft className="size-4" /> Albums
       </Link>
       <div className="mb-6 flex items-start justify-between gap-4">
