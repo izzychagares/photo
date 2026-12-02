@@ -1,0 +1,39 @@
+# flock 🐦
+
+![Albums](docs/screenshots/2-albums.png)
+
+Shared photo albums for your friends: create albums, drop in photos, tag who's in them, and see who shares the most.
+
+## Run it locally
+
+```bash
+npm run setup   # installs root, server and client deps
+npm run seed    # optional: demo users, albums and photos (wipes local data)
+npm run dev     # API on :3001, web app on http://localhost:5173
+```
+
+Requires Node 22.13+ (uses the built-in `node:sqlite`, so there are no native modules to compile).
+
+## Stack
+
+| Layer   | Choice |
+|---------|--------|
+| Web     | React 19 · Vite · TypeScript · Tailwind CSS v4 · TanStack Query · React Router · lucide icons |
+| API     | Express 5 · Multer (uploads) · `node:sqlite` · run with `tsx` |
+| Storage | `server/data/flock.db` + `server/data/uploads/` (git-ignored) |
+
+## Layout
+
+```
+server/src/db.ts       schema: users, albums, photos, people, photo_people
+server/src/index.ts    REST API (/api/...) + static /uploads
+server/src/seed.ts     demo data generator
+client/src/lib/        api client, current-user context
+client/src/components/ Layout, PhotoGrid, Lightbox, UploadZone, Toast, Modal, Avatar
+client/src/pages/      Welcome, Albums, AlbumPage, People, Leaderboard
+```
+
+## Notes / next steps
+
+- **Auth** is a stand-in: you pick or create a profile, stored in localStorage and sent as `x-user-id`. Replace it before deploying.
+- **People** are tagged by hand for now. `photo_people.box` already stores an optional face box so automatic face detection can fill it in.
