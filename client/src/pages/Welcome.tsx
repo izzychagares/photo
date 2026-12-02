@@ -1,7 +1,8 @@
+import logo from '../assets/logo.svg'
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowRight } from 'lucide-react'
-import { api } from '../lib/api'
+import { api, isPreview } from '../lib/api'
 import { useUser } from '../lib/user'
 import { Avatar } from '../components/Avatar'
 
@@ -17,9 +18,14 @@ export function Welcome() {
   return (
     <div className="flex min-h-dvh items-center justify-center p-4">
       <div className="animate-fade-up w-full max-w-sm text-center">
-        <img src="/favicon.svg" alt="" className="mx-auto mb-6 size-16 rotate-[-6deg]" />
+        <img src={logo} alt="" className="mx-auto mb-6 size-16 rotate-[-6deg]" />
         <h1 className="text-4xl font-extrabold tracking-tight">flock</h1>
         <p className="mt-2 text-black/55">Every photo from every friend, in one place.</p>
+        {isPreview && (
+          <p className="mx-auto mt-4 w-fit rounded-full bg-sun/30 px-3 py-1 text-xs font-semibold">
+            Preview · photos stay in this browser
+          </p>
+        )}
 
         {users.length > 0 && (
           <div className="mt-10">

@@ -1,3 +1,4 @@
+import logo from '../assets/logo.svg'
 import { NavLink, Outlet, Link } from 'react-router-dom'
 import { Images, Trophy, Users, LogOut } from 'lucide-react'
 import { useUser } from '../lib/user'
@@ -12,7 +13,7 @@ const tabs = [
 export function Logo() {
   return (
     <Link to="/" className="flex items-center gap-2 text-xl font-extrabold tracking-tight">
-      <img src="/favicon.svg" alt="" className="size-8" />
+      <img src={logo} alt="" className="size-8" />
       flock
     </Link>
   )

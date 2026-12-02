@@ -12,11 +12,9 @@ export type Album = { id: string; name: string; emoji: string; createdAt: number
 export type LeaderRow = User & { photoCount: number; thisWeek: number; albumCount: number }
 export type PersonSummary = { id: string; name: string; photoCount: number; coverUrl: string | null }
 
-const USER_KEY = 'flock.userId'
-export const getStoredUserId = () => { try { return localStorage.getItem(USER_KEY) } catch { return null } }
-export const setStoredUserId = (id: string | null) => {
-  try { id ? localStorage.setItem(USER_KEY, id) : localStorage.removeItem(USER_KEY) } catch { /* ignore */ }
-}
+import { getStoredUserId } from './session'
+import { demoApi } from './demoApi'
+export { getStoredUserId, setStoredUserId } from './session'
 
 async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
@@ -28,7 +26,7 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
   return res.status === 204 ? (undefined as T) : res.json()
 }
 
-export const api = {
+const httpApi = {
   users: () => req<User[]>('/api/users'),
   createUser: (name: string) => req<User>('/api/users', { method: 'POST', body: JSON.stringify({ name }) }),
   albums: () => req<AlbumSummary[]>('/api/albums'),
@@ -49,6 +47,17 @@ export const api = {
   people: () => req<PersonSummary[]>('/api/people'),
   person: (id: string) => req<{ id: string; name: string; photos: Photo[] }>(`/api/people/${id}`),
   leaderboard: () => req<LeaderRow[]>('/api/leaderboard'),
+  /** Saves the original file to the viewer's device. */
+  download: async (photo: Photo) => {
+    const a = document.createElement('a')
+    a.href = `/api/photos/${photo.id}/download`
+    a.download = photo.originalName
+    a.click()
+  },
 }
 
-export const downloadUrl = (photoId: string) => `/api/photos/${photoId}/download`
+export type Api = typeof httpApi
+
+/** `npm run build:preview` swaps the server for in-browser storage (see demoApi.ts). */
+export const isPreview = import.meta.env.VITE_PREVIEW === '1'
+export const api: Api = isPreview ? demoApi : httpApi

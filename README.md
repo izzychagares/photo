@@ -14,6 +14,13 @@ npm run dev     # API on :3001, web app on http://localhost:5173
 
 Requires Node 22.13+ (uses the built-in `node:sqlite`, so there are no native modules to compile).
 
+## Preview in Claude
+
+`cd client && npm run build:preview` builds the whole app into one HTML file
+(`client/dist-preview/flock-preview.html`) that runs with no server: data and photos
+live in the browser (IndexedDB). That file is what gets published as the claude.ai
+artifact preview. The normal `npm run dev` app is unaffected.
+
 ## Stack
 
 | Layer   | Choice |

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, Download, Plus, Trash2, X } from 'lucide-react'
-import { api, downloadUrl, type Photo } from '../lib/api'
+import { api, type Photo } from '../lib/api'
+import { useConfirmTap } from '../lib/useConfirmTap'
 import { Avatar } from './Avatar'
 import { useToast } from './Toast'
 
@@ -22,6 +23,11 @@ export function Lightbox({ photos, index, onIndex, onClose }: {
   const del = useMutation({
     mutationFn: () => api.deletePhoto(photo.id),
     onSuccess: () => { onClose(); refresh(); toast('Photo deleted') },
+  })
+  const confirmDelete = useConfirmTap(() => del.mutate())
+  const download = useMutation({
+    mutationFn: () => api.download(photo),
+    onError: (e) => toast(e.message, '⚠️'),
   })
 
   useEffect(() => {
@@ -77,13 +83,13 @@ export function Lightbox({ photos, index, onIndex, onClose }: {
         </div>
 
         <div className="flex gap-2">
-          <a href={downloadUrl(photo.id)} download
-            className="flex flex-1 items-center justify-center gap-2 rounded-full bg-ink px-4 py-3 text-sm font-bold text-white transition hover:scale-[1.02] active:scale-95">
+          <button onClick={() => download.mutate()} disabled={download.isPending}
+            className="flex flex-1 items-center justify-center gap-2 rounded-full bg-ink px-4 py-3 text-sm font-bold text-white transition hover:scale-[1.02] active:scale-95 disabled:opacity-60">
             <Download className="size-4" /> Download
-          </a>
-          <button onClick={() => confirm('Delete this photo?') && del.mutate()} title="Delete"
-            className="rounded-full border border-black/10 p-3 text-black/50 hover:border-coral hover:text-coral">
-            <Trash2 className="size-4" />
+          </button>
+          <button onClick={confirmDelete.onClick} title="Delete"
+            className={`flex items-center gap-1 rounded-full border p-3 text-sm font-bold transition ${confirmDelete.armed ? 'border-coral bg-coral px-4 text-white' : 'border-black/10 text-black/50 hover:border-coral hover:text-coral'}`}>
+            <Trash2 className="size-4" />{confirmDelete.armed && 'Delete?'}
           </button>
         </div>
       </aside>

@@ -7,6 +7,7 @@ import { PhotoGrid } from '../components/PhotoGrid'
 import { Lightbox } from '../components/Lightbox'
 import { UploadZone } from '../components/UploadZone'
 import { Avatar } from '../components/Avatar'
+import { useConfirmTap } from '../lib/useConfirmTap'
 
 export function AlbumPage() {
   const { id = '' } = useParams()
@@ -15,6 +16,7 @@ export function AlbumPage() {
   const qc = useQueryClient()
   const nav = useNavigate()
   const del = useMutation({ mutationFn: () => api.deleteAlbum(id), onSuccess: () => { qc.invalidateQueries(); nav('/') } })
+  const confirmDelete = useConfirmTap(() => del.mutate())
 
   if (isError) return <div className="py-24 text-center text-black/50">Album not found.</div>
   if (!album) return null
@@ -36,8 +38,10 @@ export function AlbumPage() {
             <span className="text-sm text-black/50">{album.photos.length} photos</span>
           </div>
         </div>
-        <button onClick={() => confirm(`Delete "${album.name}" and all its photos?`) && del.mutate()} title="Delete album"
-          className="rounded-full p-2 text-black/30 hover:bg-coral/10 hover:text-coral"><Trash2 className="size-5" /></button>
+        <button onClick={confirmDelete.onClick} title="Delete album"
+          className={`flex shrink-0 items-center gap-1 rounded-full p-2 text-sm font-bold transition ${confirmDelete.armed ? 'bg-coral px-4 text-white' : 'text-black/30 hover:bg-coral/10 hover:text-coral'}`}>
+          <Trash2 className="size-5" />{confirmDelete.armed && 'Delete album?'}
+        </button>
       </div>
 
       <div className="mb-6"><UploadZone albumId={album.id} /></div>
