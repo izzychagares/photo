@@ -8,17 +8,26 @@ fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
 export const db = new DatabaseSync(path.join(DATA_DIR, "myphoto.db"));
 
-// Local dev data only: when the schema version changes, start from a clean slate
-// (run `npm run seed` afterwards for demo data).
-const SCHEMA_VERSION = 2;
-const current = (db.prepare("PRAGMA user_version").get() as any).user_version as number;
-if (current !== SCHEMA_VERSION) {
+// Schema versions. Before v2 there were no accounts or spaces, so older local
+// databases are wiped (run `npm run seed` afterwards). From v2 on, upgrades are
+// migrations that keep data; add new ones to MIGRATIONS and bump SCHEMA_VERSION.
+const SCHEMA_VERSION = 3;
+const MIGRATIONS: Record<number, string> = {
+  3: `ALTER TABLE users ADD COLUMN email TEXT;
+      ALTER TABLE users ADD COLUMN phone TEXT;`,
+};
+let current = (db.prepare("PRAGMA user_version").get() as any).user_version as number;
+const hasUsers = !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'users'").get();
+if (hasUsers && current < 2) {
   db.exec("PRAGMA foreign_keys = OFF");
   for (const t of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as any[])
     db.exec(`DROP TABLE IF EXISTS "${t.name}"`);
   for (const f of fs.readdirSync(UPLOAD_DIR)) fs.rmSync(path.join(UPLOAD_DIR, f), { force: true });
-  db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+  current = 0;
 }
+if (!hasUsers || current === 0) current = SCHEMA_VERSION; // fresh database: CREATE TABLE below is already current
+for (let v = current + 1; v <= SCHEMA_VERSION; v++) db.exec(MIGRATIONS[v]);
+db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
 
 db.exec(`
   PRAGMA foreign_keys = ON;
@@ -30,8 +39,13 @@ db.exec(`
     name          TEXT NOT NULL,                 -- display name
     color         TEXT NOT NULL,
     password_hash TEXT NOT NULL,                 -- scrypt "salt:hash"
+    email         TEXT,                          -- lowercase; an account needs an email or a phone
+    phone         TEXT,                          -- E.164, e.g. +15555550100
     created_at    INTEGER NOT NULL DEFAULT (unixepoch())
   );
+
+  CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email) WHERE email IS NOT NULL;
+  CREATE UNIQUE INDEX IF NOT EXISTS users_phone ON users(phone) WHERE phone IS NOT NULL;
 
   CREATE TABLE IF NOT EXISTS sessions (
     token      TEXT PRIMARY KEY,

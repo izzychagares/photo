@@ -8,7 +8,8 @@
 
 Private, invite-only photo spaces for your people (a sorority, a friend group, a team).
 
-- **Accounts**: sign up with a username and password; sessions are an httpOnly cookie.
+- **Accounts**: sign up with a username, password and a **required email or phone number** (pick one or
+  link both on your account page). Log in with any of the three. Sessions are an httpOnly cookie.
 - **Spaces**: everything (albums, feed, people, leaderboard) lives inside a space. You only get in with
   the space's **invite code**. Whoever creates a space is its owner: they see and share the code, can
   make a new one (the old one stops working) and remove members. Switch spaces from the header.
@@ -30,7 +31,7 @@ npm run seed    # optional: demo accounts, spaces and photos (wipes local data)
 npm run dev     # API on :3001, web app on http://localhost:5173
 ```
 
-After seeding, log in as `maya` (or `leo`, `priya`, `sam`, `jordan`) with password `password123`.
+After seeding, log in as `maya` (or `leo`, `priya`, `sam`, `jordan`, or e.g. `maya@example.com`) with password `password123`.
 Invite codes: `SISTER` (Sorority Sisters) and `LISBON` (Lisbon Crew).
 
 Requires Node 22.13+ (uses the built-in `node:sqlite`, so there are no native modules to compile).
@@ -64,6 +65,6 @@ client/src/pages/      Welcome, Albums, AlbumPage, People, Leaderboard
 ## Notes / next steps
 
 - **Before deploying**: serve over HTTPS and add `Secure` to the session cookie, put login and invite-code
-  rate limits in a shared store (they're in memory now), and consider password reset and email verification.
-- **Schema changes** reset the local database (see `SCHEMA_VERSION` in `server/src/db.ts`); run `npm run seed` again.
+  rate limits in a shared store (they're in memory now), and add verification codes for linked emails and phones (needs an email/SMS provider), then password reset.
+- **Schema changes** are migrations in `server/src/db.ts` (`MIGRATIONS` + `SCHEMA_VERSION`) and keep existing data.
 - **People** are tagged by hand for now. `photo_people.box` already stores an optional face box so automatic face detection can fill it in.

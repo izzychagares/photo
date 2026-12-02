@@ -16,7 +16,8 @@ React + Vite client (`client/`) and Express + `node:sqlite` API (`server/`). See
 - Data fetching via TanStack Query; API calls live in `client/src/lib/api.ts`. Auth/space state: `useUser()` from `lib/user.tsx` (`user`, `spaces`, `space`, `switchSpace`, `setMe`, `logout`).
 - Auth: username + password (scrypt) with an httpOnly `sid` session cookie. Seeded logins use password `password123`.
 - Spaces are invite-only. Every album, photo, person and leaderboard belongs to a space; list endpoints read the current space from the `x-space-id` header (`requireSpace`), single-resource endpoints look up the resource's space (`requireAccess`). Any new endpoint must do one of these. `/uploads/:file` is also membership-checked.
-- Bump `SCHEMA_VERSION` in `server/src/db.ts` when changing tables (it wipes local dev data).
+- Schema changes: add a migration to `MIGRATIONS` in `server/src/db.ts`, bump `SCHEMA_VERSION`, and update the `CREATE TABLE` block to match (fresh databases skip migrations).
+- Every account must have an email or phone (`users.email` lowercase, `users.phone` E.164). Normalizing rules live in `server/src/auth.ts` and are mirrored in `client/src/lib/contact.ts` for the preview. Accounts missing both see the `AddContact` gate. Contacts are not verified yet.
 - `server/data/` (DB + uploads) is local-only and git-ignored.
 - After UI changes, run the app and screenshot it with Playwright to check.
 - `demoApi.ts` must keep the same surface as `httpApi` in `api.ts` (typed as `Api`); add new endpoints to both.

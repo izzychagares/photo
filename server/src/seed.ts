@@ -58,9 +58,12 @@ for (const f of fs.readdirSync(UPLOAD_DIR)) fs.rmSync(path.join(UPLOAD_DIR, f));
 const PASSWORD = "password123";
 const hash = hashPassword(PASSWORD); // same demo password for everyone
 const users = [["Maya", "#ff5c8a"], ["Leo", "#3d8bff"], ["Priya", "#9b6bff"], ["Sam", "#22b8a0"], ["Jordan", "#ff9447"]]
-  .map(([name, color]) => ({ id: nanoid(10), name, username: name.toLowerCase(), color }));
+  // 555-01xx numbers and example.com addresses are reserved for fiction
+  .map(([name, color], i) => ({ id: nanoid(10), name, username: name.toLowerCase(), color,
+    email: i % 2 === 0 ? `${name.toLowerCase()}@example.com` : null, phone: i % 2 === 1 ? `+1555555010${i}` : null }));
 for (const u of users)
-  db.prepare("INSERT INTO users (id, username, name, color, password_hash) VALUES (?, ?, ?, ?, ?)").run(u.id, u.username, u.name, u.color, hash);
+  db.prepare("INSERT INTO users (id, username, name, color, password_hash, email, phone) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .run(u.id, u.username, u.name, u.color, hash, u.email, u.phone);
 
 const spaces = [
   { name: "Sorority Sisters", emoji: "💗", code: "SISTER", members: users, albums: [

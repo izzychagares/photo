@@ -5,11 +5,12 @@
  * Logins and invite codes here only gate the UI: anyone with this browser can
  * read its storage. Real access control lives in the server.
  */
-import type { Album, AlbumSummary, Api, FeedPhoto, LeaderRow, Person, Photo, PersonSummary, Role, SpaceSummary } from './api'
+import type { Album, AlbumSummary, Api, Contact, FeedPhoto, LeaderRow, Person, Photo, PersonSummary, Role, SpaceSummary } from './api'
 import { ApiError } from './errors'
+import { normalizeEmail, normalizePhone } from './contact'
 import { getPreviewUserId, getStoredSpaceId, setPreviewUserId } from './session'
 
-type UserRow = { id: string; username: string; name: string; color: string; pass: string; createdAt: number }
+type UserRow = { id: string; username: string; name: string; color: string; pass: string; createdAt: number; email?: string | null; phone?: string | null }
 type PhotoRow = { id: string; albumId: string; uploadedBy: string; originalName: string; size: number; createdAt: number }
 type State = {
   users: UserRow[]
@@ -108,7 +109,8 @@ async function seed(): Promise<State> {
   const t0 = now() - 20 * 86400
   const pass = await hashPass('password123')
   ;['Maya', 'Leo', 'Priya', 'Sam', 'Jordan'].forEach((name, i) =>
-    s.users.push({ id: id(), username: name.toLowerCase(), name, color: COLORS[i], pass, createdAt: t0 + i }))
+    s.users.push({ id: id(), username: name.toLowerCase(), name, color: COLORS[i], pass, createdAt: t0 + i,
+      email: i % 2 === 0 ? `${name.toLowerCase()}@example.com` : null, phone: i % 2 === 1 ? `+1555555010${i}` : null }))
   const plan = [
     { name: 'Sorority Sisters', emoji: '💗', code: 'SISTER', members: s.users, albums: [
       { name: 'Bid Day', emoji: '🎀', n: 12 }, { name: 'Spring Formal', emoji: '✨', n: 9 }, { name: 'Sisterhood Retreat', emoji: '🏕️', n: 7 }] },
@@ -182,7 +184,20 @@ function mySpaces(s: State, userId: string): SpaceSummary[] {
     return { id: sp.id, name: sp.name, emoji: sp.emoji, role: m.role, memberCount: s.members.filter((x) => x.spaceId === sp.id).length }
   })
 }
-const account = ({ id, username, name, color }: UserRow) => ({ id, username, name, color })
+const account = ({ id, username, name, color, email, phone }: UserRow) => ({ id, username, name, color, email: email ?? null, phone: phone ?? null })
+function readContact(c: Contact) {
+  const rawEmail = c.email?.trim() ?? '', rawPhone = c.phone?.trim() ?? ''
+  const email = rawEmail ? normalizeEmail(rawEmail) : null
+  const phone = rawPhone ? normalizePhone(rawPhone) : null
+  if (rawEmail && !email) fail(400, "That email doesn't look right")
+  if (rawPhone && !phone) fail(400, "That phone number doesn't look right. Include the country code if you're outside the US.")
+  if (!email && !phone) fail(400, 'Add an email or a phone number')
+  return { email, phone }
+}
+function checkTaken(s: State, email: string | null, phone: string | null, exceptId = '') {
+  if (email && s.users.some((u) => u.email === email && u.id !== exceptId)) fail(409, 'That email is already linked to an account')
+  if (phone && s.users.some((u) => u.phone === phone && u.id !== exceptId)) fail(409, 'That phone number is already linked to an account')
+}
 const meResult = (s: State, u: UserRow) => ({ user: account(u), spaces: mySpaces(s, u.id) })
 
 async function toPhoto(s: State, p: PhotoRow): Promise<Photo> {
@@ -221,26 +236,37 @@ export const demoApi: Api = {
     const u = s.users.find((x) => x.id === getPreviewUserId())
     return u ? meResult(s, u) : null
   },
-  signup: async (name, username, password) => {
+  signup: async (name, username, password, contact) => {
     const s = await load()
     name = name.trim().slice(0, 40); username = username.trim().toLowerCase()
     if (!name) fail(400, 'What should we call you?')
     if (!/^[a-z0-9_.]{3,20}$/.test(username)) fail(400, 'Usernames are 3–20 letters, numbers, _ or .')
     if (password.length < 8) fail(400, 'Passwords need at least 8 characters')
+    const { email, phone } = readContact(contact)
     if (s.users.some((u) => u.username === username)) fail(409, 'That username is taken')
-    const u: UserRow = { id: id(), username, name, color: COLORS[s.users.length % COLORS.length], pass: await hashPass(password), createdAt: now() }
+    checkTaken(s, email, phone)
+    const u: UserRow = { id: id(), username, name, color: COLORS[s.users.length % COLORS.length], pass: await hashPass(password), createdAt: now(), email, phone }
     s.users.push(u); await save()
     setPreviewUserId(u.id)
     return meResult(s, u)
   },
-  login: async (username, password) => {
+  login: async (login, password) => {
     const s = await load()
-    const u = s.users.find((x) => x.username === username.trim().toLowerCase())
-    if (!u || !(await checkPass(password, u.pass))) fail(401, 'Wrong username or password')
+    const key = login.trim().toLowerCase(), email = normalizeEmail(key), phone = normalizePhone(key)
+    const u = s.users.find((x) => x.username === key || (email && x.email === email) || (phone && x.phone === phone))
+    if (!u || !(await checkPass(password, u.pass))) fail(401, 'Wrong login or password')
     setPreviewUserId(u!.id)
     return meResult(s, u!)
   },
   logout: async () => { setPreviewUserId(null) },
+  updateContact: async (password, contact) => {
+    const s = await load(); const u = me(s)
+    if (!(await checkPass(password, u.pass))) fail(401, "That password isn't right")
+    const { email, phone } = readContact(contact)
+    checkTaken(s, email, phone, u.id)
+    u.email = email; u.phone = phone; await save()
+    return meResult(s, u)
+  },
   createSpace: async (name, emoji) => {
     const s = await load(); const u = me(s)
     name = name.trim().slice(0, 50)

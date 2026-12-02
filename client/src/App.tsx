@@ -10,11 +10,13 @@ import { Leaderboard } from './pages/Leaderboard'
 import { People, PersonPage } from './pages/People'
 import { JoinSpace } from './pages/JoinSpace'
 import { SpaceSettings } from './pages/SpaceSettings'
+import { Account, AddContact } from './pages/Account'
 
 export default function App() {
   const { user, space, loading } = useUser()
   if (loading) return null
   if (!user) return <Welcome />
+  if (!user.email && !user.phone) return <AddContact />
   if (!space) return <JoinSpace standalone />
   return (
     <Routes>
@@ -28,6 +30,7 @@ export default function App() {
         <Route path="leaderboard" element={<Leaderboard />} />
         <Route path="join" element={<JoinSpace />} />
         <Route path="space" element={<SpaceSettings />} />
+        <Route path="account" element={<Account />} />
       </Route>
     </Routes>
   )

@@ -1,5 +1,6 @@
 export type User = { id: string; name: string; color: string }
-export type Account = User & { username: string }
+export type Account = User & { username: string; email: string | null; phone: string | null }
+export type Contact = { email?: string; phone?: string }
 export type Role = 'owner' | 'member'
 export type SpaceSummary = { id: string; name: string; emoji: string; role: Role; memberCount: number }
 export type Member = Account & { role: Role }
@@ -39,10 +40,14 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
 const httpApi = {
   /** Resolves null when logged out. */
   me: () => req<Me>('/api/me').catch((e) => { if (e instanceof ApiError && e.status === 401) return null; throw e }),
-  signup: (name: string, username: string, password: string) =>
-    req<Me>('/api/auth/signup', { method: 'POST', body: JSON.stringify({ name, username, password }) }),
-  login: (username: string, password: string) =>
-    req<Me>('/api/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
+  signup: (name: string, username: string, password: string, contact: Contact) =>
+    req<Me>('/api/auth/signup', { method: 'POST', body: JSON.stringify({ name, username, password, ...contact }) }),
+  /** `login` is a username, email or phone number. */
+  login: (login: string, password: string) =>
+    req<Me>('/api/auth/login', { method: 'POST', body: JSON.stringify({ login, password }) }),
+  /** Replaces both linked contacts (send the one you keep too). Needs the current password. */
+  updateContact: (password: string, contact: Contact) =>
+    req<Me>('/api/me/contact', { method: 'PUT', body: JSON.stringify({ password, ...contact }) }),
   logout: () => req<void>('/api/auth/logout', { method: 'POST' }),
   createSpace: (name: string, emoji: string) =>
     req<SpaceSummary>('/api/spaces', { method: 'POST', body: JSON.stringify({ name, emoji }) }),

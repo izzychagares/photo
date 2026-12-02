@@ -80,8 +80,10 @@ export function Layout() {
           </div>
           {user && (
             <div className="flex shrink-0 items-center gap-1 pl-2">
-              <span className="hidden pr-1 text-sm font-semibold sm:inline">{user.name}</span>
-              <Avatar name={user.name} color={user.color} />
+              <Link to="/account" title="Your account" className="flex items-center gap-2 rounded-full p-0.5 transition hover:ring-2 hover:ring-pink/30">
+                <span className="hidden pl-2 text-sm font-semibold sm:inline">{user.name}</span>
+                <Avatar name={user.name} color={user.color} />
+              </Link>
               <button onClick={logout} title="Log out" className="rounded-full p-2 text-ink/40 hover:bg-white hover:text-ink">
                 <LogOut className="size-4" />
               </button>

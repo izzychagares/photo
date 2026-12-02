@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { Loader2 } from 'lucide-react'
+import { Loader2, Mail, Smartphone } from 'lucide-react'
 import logo from '../assets/logo.svg'
 import { api, isPreview } from '../lib/api'
 import { useUser } from '../lib/user'
@@ -14,11 +14,15 @@ export function Welcome() {
   const [name, setName] = useState('')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
+  const [via, setVia] = useState<'email' | 'phone'>('email')
+  const [contact, setContact] = useState('')
   const submit = useMutation({
-    mutationFn: () => (mode === 'login' ? api.login(username, password) : api.signup(name, username, password)),
+    mutationFn: () => (mode === 'login'
+      ? api.login(username, password)
+      : api.signup(name, username, password, { [via]: contact })),
     onSuccess: (me) => setMe(me),
   })
-  const ready = username.trim() && password && (mode === 'login' || name.trim())
+  const ready = username.trim() && password && (mode === 'login' || (name.trim() && contact.trim()))
 
   return (
     <div className="flex min-h-dvh items-center justify-center p-4">
@@ -42,8 +46,30 @@ export function Welcome() {
             {mode === 'signup' && (
               <input id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" autoComplete="name" className={input} />
             )}
-            <input id="username" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Username"
+            <input id="username" value={username} onChange={(e) => setUsername(e.target.value)}
+              placeholder={mode === 'login' ? 'Username, email or phone' : 'Username'}
               autoComplete="username" autoCapitalize="none" spellCheck={false} className={input} />
+            {mode === 'signup' && (
+              <div className="rounded-2xl bg-butter/50 p-2">
+                <div className="mb-2 flex items-center justify-between gap-2 px-1">
+                  <span className="text-xs font-bold text-ink/70">Link your account to</span>
+                  <div className="flex rounded-full bg-white p-0.5 ring-1 ring-black/5">
+                    {(['email', 'phone'] as const).map((v) => (
+                      <button key={v} type="button" onClick={() => { setVia(v); setContact('') }}
+                        className={`flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold transition ${via === v ? 'bg-pink text-white' : 'text-ink/55'}`}>
+                        {v === 'email' ? <Mail className="size-3.5" /> : <Smartphone className="size-3.5" />}
+                        {v === 'email' ? 'Email' : 'Phone'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <input id="contact" value={contact} onChange={(e) => setContact(e.target.value)}
+                  type={via === 'email' ? 'email' : 'tel'} inputMode={via === 'email' ? 'email' : 'tel'}
+                  autoComplete={via === 'email' ? 'email' : 'tel'} autoCapitalize="none" spellCheck={false}
+                  placeholder={via === 'email' ? 'you@example.com' : '(555) 555-0123'} className={input} />
+                <p className="mt-1.5 px-1 text-[11px] font-semibold text-ink/50">Required. It's how you'll get back into your account.</p>
+              </div>
+            )}
             <input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)}
               placeholder={mode === 'signup' ? 'Password (8+ characters)' : 'Password'}
               autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} className={input} />
@@ -57,7 +83,7 @@ export function Welcome() {
         </div>
         {isPreview && (
           <p className="mt-4 text-center text-xs font-semibold text-ink/50">
-            Preview: data stays in this browser. Demo login: <b>maya</b> / <b>password123</b>
+            Preview: data stays in this browser. Demo login: <b>maya</b> or <b>maya@example.com</b> / <b>password123</b>
           </p>
         )}
       </div>

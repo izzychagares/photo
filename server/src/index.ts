@@ -4,7 +4,7 @@ import path from "node:path";
 import fs from "node:fs";
 import { nanoid } from "nanoid";
 import { db, UPLOAD_DIR } from "./db.ts";
-import { hashPassword, newInviteCode, newToken, verifyPassword } from "./auth.ts";
+import { hashPassword, newInviteCode, newToken, normalizeEmail, normalizePhone, verifyPassword } from "./auth.ts";
 
 const app = express();
 app.use(express.json());
@@ -23,7 +23,7 @@ const upload = multer({
 });
 
 // --- helpers --------------------------------------------------------------
-type User = { id: string; username: string; name: string; color: string };
+type User = { id: string; username: string; name: string; color: string; email: string | null; phone: string | null };
 const fail = (res: Response, status: number, error: string) => res.status(status).json({ error });
 const param = (req: Request, key: string) => String(req.params[key]);
 
@@ -52,7 +52,7 @@ function tooMany(key: string, max = 10, windowMs = 10 * 60_000) {
 function requireUser(req: Request, res: Response, next: NextFunction) {
   const token = cookie(req, "sid");
   const user = token && (db.prepare(`
-    SELECT u.id, u.username, u.name, u.color FROM sessions s JOIN users u ON u.id = s.user_id
+    SELECT u.id, u.username, u.name, u.color, u.email, u.phone FROM sessions s JOIN users u ON u.id = s.user_id
     WHERE s.token = ? AND s.created_at > unixepoch() - ?`).get(token, SESSION_DAYS * 86400) as User | undefined);
   if (!user) return fail(res, 401, "Please log in");
   res.locals.user = user;
@@ -108,6 +108,22 @@ function mySpaces(userId: string) {
 }
 
 // --- auth -----------------------------------------------------------------
+/** Reads optional email + phone from a body; at least one is required. */
+function readContact(body: any): { email: string | null; phone: string | null } | { error: string } {
+  const rawEmail = String(body?.email ?? "").trim(), rawPhone = String(body?.phone ?? "").trim();
+  const email = rawEmail ? normalizeEmail(rawEmail) : null;
+  const phone = rawPhone ? normalizePhone(rawPhone) : null;
+  if (rawEmail && !email) return { error: "That email doesn't look right" };
+  if (rawPhone && !phone) return { error: "That phone number doesn't look right. Include the country code if you're outside the US." };
+  if (!email && !phone) return { error: "Add an email or a phone number" };
+  return { email, phone };
+}
+function contactTaken(email: string | null, phone: string | null, exceptUserId = "") {
+  if (email && db.prepare("SELECT 1 FROM users WHERE email = ? AND id != ?").get(email, exceptUserId)) return "That email is already linked to an account";
+  if (phone && db.prepare("SELECT 1 FROM users WHERE phone = ? AND id != ?").get(phone, exceptUserId)) return "That phone number is already linked to an account";
+  return null;
+}
+
 app.post("/api/auth/signup", (req, res) => {
   const name = String(req.body?.name ?? "").trim().slice(0, 40);
   const username = String(req.body?.username ?? "").trim().toLowerCase();
@@ -115,19 +131,24 @@ app.post("/api/auth/signup", (req, res) => {
   if (!name) return fail(res, 400, "What should we call you?");
   if (!/^[a-z0-9_.]{3,20}$/.test(username)) return fail(res, 400, "Usernames are 3–20 letters, numbers, _ or .");
   if (password.length < 8) return fail(res, 400, "Passwords need at least 8 characters");
+  const contact = readContact(req.body);
+  if ("error" in contact) return fail(res, 400, contact.error);
   if (db.prepare("SELECT 1 FROM users WHERE username = ?").get(username)) return fail(res, 409, "That username is taken");
+  const taken = contactTaken(contact.email, contact.phone);
+  if (taken) return fail(res, 409, taken);
   const count = (db.prepare("SELECT COUNT(*) c FROM users").get() as any).c;
-  const user = { id: nanoid(10), username, name, color: COLORS[count % COLORS.length] };
-  db.prepare("INSERT INTO users (id, username, name, color, password_hash) VALUES (?, ?, ?, ?, ?)")
-    .run(user.id, username, name, user.color, hashPassword(password));
+  const user = { id: nanoid(10), username, name, color: COLORS[count % COLORS.length], email: contact.email, phone: contact.phone };
+  db.prepare("INSERT INTO users (id, username, name, color, password_hash, email, phone) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .run(user.id, username, name, user.color, hashPassword(password), contact.email, contact.phone);
   startSession(res, user.id);
   res.status(201).json({ user, spaces: [] });
 });
 app.post("/api/auth/login", (req, res) => {
-  const username = String(req.body?.username ?? "").trim().toLowerCase();
-  if (tooMany(`login:${req.ip}:${username}`)) return fail(res, 429, "Too many tries. Wait a few minutes.");
-  const row = db.prepare("SELECT id, username, name, color, password_hash FROM users WHERE username = ?").get(username) as any;
-  if (!row || !verifyPassword(String(req.body?.password ?? ""), row.password_hash)) return fail(res, 401, "Wrong username or password");
+  const login = String(req.body?.login ?? "").trim().toLowerCase();
+  if (tooMany(`login:${req.ip}:${login}`)) return fail(res, 429, "Too many tries. Wait a few minutes.");
+  const row = db.prepare("SELECT id, username, name, color, email, phone, password_hash FROM users WHERE username = ? OR email = ? OR phone = ?")
+    .get(login, normalizeEmail(login), normalizePhone(login)) as any;
+  if (!row || !verifyPassword(String(req.body?.password ?? ""), row.password_hash)) return fail(res, 401, "Wrong login or password");
   startSession(res, row.id);
   const { password_hash: _, ...user } = row;
   res.json({ user, spaces: mySpaces(row.id) });
@@ -137,6 +158,18 @@ app.post("/api/auth/logout", (req, res) => {
   if (token) db.prepare("DELETE FROM sessions WHERE token = ?").run(token);
   res.setHeader("Set-Cookie", "sid=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0");
   res.status(204).end();
+});
+/** Change the linked email/phone. Needs the current password; at least one must remain. */
+app.put("/api/me/contact", requireUser, (req, res) => {
+  if (tooMany(`contact:${me(res).id}`)) return fail(res, 429, "Too many tries. Wait a few minutes.");
+  const row = db.prepare("SELECT password_hash FROM users WHERE id = ?").get(me(res).id) as any;
+  if (!verifyPassword(String(req.body?.password ?? ""), row.password_hash)) return fail(res, 401, "That password isn't right");
+  const contact = readContact(req.body);
+  if ("error" in contact) return fail(res, 400, contact.error);
+  const taken = contactTaken(contact.email, contact.phone, me(res).id);
+  if (taken) return fail(res, 409, taken);
+  db.prepare("UPDATE users SET email = ?, phone = ? WHERE id = ?").run(contact.email, contact.phone, me(res).id);
+  res.json({ user: { ...me(res), ...contact }, spaces: mySpaces(me(res).id) });
 });
 app.get("/api/me", requireUser, (_req, res) => res.json({ user: me(res), spaces: mySpaces(me(res).id) }));
 

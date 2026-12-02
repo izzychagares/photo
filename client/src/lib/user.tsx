@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
 import { api, type Account, type Me, type SpaceSummary } from './api'
 import { getStoredSpaceId, setStoredSpaceId } from './session'
 
@@ -17,6 +18,7 @@ const AuthCtx = createContext<Ctx>(null!)
 
 export function UserProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient()
+  const nav = useNavigate()
   const { data: me, isLoading } = useQuery({ queryKey: ['me'], queryFn: api.me, staleTime: 60_000 })
   const [spaceId, setSpaceId] = useState(getStoredSpaceId)
   const spaces = me?.spaces ?? []
@@ -35,7 +37,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
     if (switchTo) { setStoredSpaceId(switchTo); setSpaceId(switchTo) }
     clearData()
   }
-  const logout = async () => { await api.logout(); setMe(null) }
+  const logout = async () => { await api.logout(); setMe(null); nav('/') }
 
   return (
     <AuthCtx.Provider value={{ user: me?.user ?? null, spaces, space, loading: isLoading, setMe, switchSpace, logout }}>
