@@ -13,8 +13,10 @@ React + Vite client (`client/`) and Express + `node:sqlite` API (`server/`). See
 - Vibe: inviting, Gen Z, light yellows and pinks. Tailwind v4 tokens in `client/src/index.css`: `ink` (plum text), `paper` (cream), `butter`/`sun` (yellows), `blush` (light pink), `pink` (primary actions, likes), `coral` (destructive). Rounded-full pink buttons, ~28px-radius cards, playful toasts (`lib/cheers.ts`).
 - Logo: camera with a heart lens, `client/src/assets/logo.svg` (also `public/favicon.svg`).
 - Navigation: floating bottom tab bar in `Layout.tsx`: Feed `/`, Albums `/albums`, Add `/add` (big centre button), People `/people`, Leaders `/leaderboard`.
-- Data fetching via TanStack Query; API calls live in `client/src/lib/api.ts`.
-- Auth is a placeholder: `x-user-id` header from a localStorage profile. Don't treat it as secure.
+- Data fetching via TanStack Query; API calls live in `client/src/lib/api.ts`. Auth/space state: `useUser()` from `lib/user.tsx` (`user`, `spaces`, `space`, `switchSpace`, `setMe`, `logout`).
+- Auth: username + password (scrypt) with an httpOnly `sid` session cookie. Seeded logins use password `password123`.
+- Spaces are invite-only. Every album, photo, person and leaderboard belongs to a space; list endpoints read the current space from the `x-space-id` header (`requireSpace`), single-resource endpoints look up the resource's space (`requireAccess`). Any new endpoint must do one of these. `/uploads/:file` is also membership-checked.
+- Bump `SCHEMA_VERSION` in `server/src/db.ts` when changing tables (it wipes local dev data).
 - `server/data/` (DB + uploads) is local-only and git-ignored.
 - After UI changes, run the app and screenshot it with Playwright to check.
 - `demoApi.ts` must keep the same surface as `httpApi` in `api.ts` (typed as `Api`); add new endpoints to both.

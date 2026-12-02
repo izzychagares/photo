@@ -1,4 +1,10 @@
 export type User = { id: string; name: string; color: string }
+export type Account = User & { username: string }
+export type Role = 'owner' | 'member'
+export type SpaceSummary = { id: string; name: string; emoji: string; role: Role; memberCount: number }
+export type Member = Account & { role: Role }
+export type SpaceDetail = { id: string; name: string; emoji: string; role: Role; inviteCode: string | null; members: Member[] }
+export type Me = { user: Account; spaces: SpaceSummary[] }
 export type Person = { id: string; name: string; box: { x: number; y: number; w: number; h: number } | null }
 export type Photo = {
   id: string; albumId: string; url: string; originalName: string; size: number; createdAt: number
@@ -15,23 +21,35 @@ export type Album = { id: string; name: string; emoji: string; createdAt: number
 export type LeaderRow = User & { photoCount: number; thisWeek: number; albumCount: number }
 export type PersonSummary = { id: string; name: string; photoCount: number; coverUrl: string | null }
 
-import { getStoredUserId } from './session'
+import { getStoredSpaceId } from './session'
 import { demoApi } from './demoApi'
-export { getStoredUserId, setStoredUserId } from './session'
+import { ApiError } from './errors'
+export { ApiError }
 
 async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
-  const uid = getStoredUserId()
-  if (uid) headers.set('x-user-id', uid)
+  const spaceId = getStoredSpaceId()
+  if (spaceId) headers.set('x-space-id', spaceId)
   if (init.body && !(init.body instanceof FormData)) headers.set('content-type', 'application/json')
   const res = await fetch(path, { ...init, headers })
-  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? res.statusText)
+  if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => null))?.error ?? res.statusText)
   return res.status === 204 ? (undefined as T) : res.json()
 }
 
 const httpApi = {
-  users: () => req<User[]>('/api/users'),
-  createUser: (name: string) => req<User>('/api/users', { method: 'POST', body: JSON.stringify({ name }) }),
+  /** Resolves null when logged out. */
+  me: () => req<Me>('/api/me').catch((e) => { if (e instanceof ApiError && e.status === 401) return null; throw e }),
+  signup: (name: string, username: string, password: string) =>
+    req<Me>('/api/auth/signup', { method: 'POST', body: JSON.stringify({ name, username, password }) }),
+  login: (username: string, password: string) =>
+    req<Me>('/api/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
+  logout: () => req<void>('/api/auth/logout', { method: 'POST' }),
+  createSpace: (name: string, emoji: string) =>
+    req<SpaceSummary>('/api/spaces', { method: 'POST', body: JSON.stringify({ name, emoji }) }),
+  joinSpace: (code: string) => req<SpaceSummary>('/api/spaces/join', { method: 'POST', body: JSON.stringify({ code }) }),
+  space: (id: string) => req<SpaceDetail>(`/api/spaces/${id}`),
+  resetInviteCode: (id: string) => req<{ inviteCode: string }>(`/api/spaces/${id}/invite-code`, { method: 'POST' }),
+  removeMember: (spaceId: string, userId: string) => req<void>(`/api/spaces/${spaceId}/members/${userId}`, { method: 'DELETE' }),
   albums: () => req<AlbumSummary[]>('/api/albums'),
   album: (id: string) => req<Album>(`/api/albums/${id}`),
   createAlbum: (name: string, emoji: string) =>

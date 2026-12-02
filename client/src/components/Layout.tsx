@@ -1,5 +1,6 @@
-import { NavLink, Outlet, Link } from 'react-router-dom'
-import { Home, Images, Plus, Trophy, Users, LogOut } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { NavLink, Outlet, Link, useNavigate } from 'react-router-dom'
+import { Check, ChevronDown, Home, Images, KeyRound, Plus, Settings, Trophy, Users, LogOut } from 'lucide-react'
 import logo from '../assets/logo.svg'
 import { useUser } from '../lib/user'
 import { Avatar } from './Avatar'
@@ -13,12 +14,48 @@ const right = [
   { to: '/leaderboard', label: 'Leaders', icon: Trophy },
 ]
 
-export function Logo() {
+/** Header pill showing the current space; opens a menu to switch, join or manage spaces. */
+function SpaceSwitcher() {
+  const { spaces, space, switchSpace } = useUser()
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  const nav = useNavigate()
+  useEffect(() => {
+    if (!open) return
+    const close = (e: PointerEvent) => ref.current?.contains(e.target as Node) || setOpen(false)
+    window.addEventListener('pointerdown', close)
+    return () => window.removeEventListener('pointerdown', close)
+  }, [open])
+  const go = (to: string) => { setOpen(false); nav(to) }
+  const item = 'flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-sm font-bold hover:bg-blush/60'
+
   return (
-    <Link to="/" className="flex items-center gap-2 text-xl font-extrabold tracking-tight">
-      <img src={logo} alt="" className="size-9 -rotate-6" />
-      myphoto
-    </Link>
+    <div ref={ref} className="relative min-w-0">
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open}
+        className="flex max-w-full items-center gap-2 rounded-full bg-white/85 py-1.5 pl-2 pr-3 font-extrabold shadow-sm ring-1 ring-pink/15 transition hover:ring-pink/40">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-blush text-lg">{space?.emoji}</span>
+        <span className="truncate">{space?.name}</span>
+        <ChevronDown className={`size-4 shrink-0 text-ink/50 transition ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <div className="animate-pop absolute left-0 top-full z-40 mt-2 w-72 max-w-[calc(100vw-2rem)] origin-top-left rounded-[24px] bg-white p-2 shadow-2xl ring-1 ring-black/5">
+          <p className="px-3 pb-1 pt-2 text-xs font-bold text-ink/40">Your spaces</p>
+          {spaces.map((s) => (
+            <button key={s.id} onClick={() => { switchSpace(s.id); go('/') }} className={item}>
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-butter text-lg">{s.emoji}</span>
+              <span className="min-w-0 flex-1 leading-tight">
+                <span className="block truncate">{s.name}</span>
+                <span className="block text-xs font-semibold text-ink/45">{s.memberCount} member{s.memberCount === 1 ? '' : 's'}{s.role === 'owner' ? ' · owner' : ''}</span>
+              </span>
+              {s.id === space?.id && <Check className="size-4 text-pink" strokeWidth={3} />}
+            </button>
+          ))}
+          <div className="my-1 h-px bg-ink/5" />
+          <button onClick={() => go('/space')} className={item}><Settings className="size-4 text-pink" /> Members & invite code</button>
+          <button onClick={() => go('/join')} className={item}><KeyRound className="size-4 text-pink" /> Join or start a space</button>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -32,17 +69,20 @@ function Tab({ to, label, icon: Icon, end }: (typeof left)[number]) {
 }
 
 export function Layout() {
-  const { user, setUserId } = useUser()
+  const { user, logout } = useUser()
   return (
     <div className="min-h-dvh pb-32">
       <header className="sticky top-0 z-30 bg-paper/70 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
-          <Logo />
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-4">
+          <div className="flex min-w-0 items-center gap-3">
+            <Link to="/" className="shrink-0" aria-label="myphoto home"><img src={logo} alt="" className="size-9 -rotate-6" /></Link>
+            <SpaceSwitcher />
+          </div>
           {user && (
-            <div className="flex items-center gap-2">
-              <span className="hidden text-sm font-semibold sm:inline">{user.name}</span>
+            <div className="flex shrink-0 items-center gap-1 pl-2">
+              <span className="hidden pr-1 text-sm font-semibold sm:inline">{user.name}</span>
               <Avatar name={user.name} color={user.color} />
-              <button onClick={() => setUserId(null)} title="Switch profile" className="rounded-full p-2 text-ink/40 hover:bg-white hover:text-ink">
+              <button onClick={logout} title="Log out" className="rounded-full p-2 text-ink/40 hover:bg-white hover:text-ink">
                 <LogOut className="size-4" />
               </button>
             </div>

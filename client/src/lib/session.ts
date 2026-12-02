@@ -1,10 +1,18 @@
-const USER_KEY = 'myphoto.userId'
-let memory: string | null = null
+// Per-device preferences. In the real app the login itself is an httpOnly cookie;
+// only the preview (no server) keeps its "logged in" user id here.
+const SPACE_KEY = 'myphoto.spaceId'
+const PREVIEW_USER_KEY = 'myphoto.previewUserId'
+const memory = new Map<string, string>()
 
-export const getStoredUserId = () => {
-  try { return localStorage.getItem(USER_KEY) } catch { return memory }
+function get(key: string) {
+  try { return localStorage.getItem(key) } catch { return memory.get(key) ?? null }
 }
-export const setStoredUserId = (id: string | null) => {
-  memory = id
-  try { id ? localStorage.setItem(USER_KEY, id) : localStorage.removeItem(USER_KEY) } catch { /* storage blocked */ }
+function set(key: string, value: string | null) {
+  value === null ? memory.delete(key) : memory.set(key, value)
+  try { value === null ? localStorage.removeItem(key) : localStorage.setItem(key, value) } catch { /* storage blocked */ }
 }
+
+export const getStoredSpaceId = () => get(SPACE_KEY)
+export const setStoredSpaceId = (id: string | null) => set(SPACE_KEY, id)
+export const getPreviewUserId = () => get(PREVIEW_USER_KEY)
+export const setPreviewUserId = (id: string | null) => set(PREVIEW_USER_KEY, id)

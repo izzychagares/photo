@@ -1,10 +1,11 @@
-// Fills the local DB with demo users, albums and gradient "photos" so the UI isn't empty.
+// Fills the local DB with demo accounts, two spaces, albums and gradient "photos" so the UI isn't empty.
 // Run: npm run seed  (wipes existing data first)
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { nanoid } from "nanoid";
 import { db, UPLOAD_DIR } from "./db.ts";
+import { hashPassword } from "./auth.ts";
 
 function crc32(buf: Buffer) {
   let c, crc = 0xffffffff;
@@ -51,41 +52,54 @@ const palettes = [
 ];
 const sizes = [[800, 600], [600, 800], [800, 800], [900, 600]];
 
-db.exec("DELETE FROM likes; DELETE FROM saves; DELETE FROM photo_people; DELETE FROM people; DELETE FROM photos; DELETE FROM albums; DELETE FROM users;");
+for (const t of ["saves", "likes", "photo_people", "people", "photos", "albums", "space_members", "spaces", "sessions", "users"]) db.exec(`DELETE FROM ${t}`);
 for (const f of fs.readdirSync(UPLOAD_DIR)) fs.rmSync(path.join(UPLOAD_DIR, f));
 
+const PASSWORD = "password123";
+const hash = hashPassword(PASSWORD); // same demo password for everyone
 const users = [["Maya", "#ff5c8a"], ["Leo", "#3d8bff"], ["Priya", "#9b6bff"], ["Sam", "#22b8a0"], ["Jordan", "#ff9447"]]
-  .map(([name, color]) => ({ id: nanoid(10), name, color }));
-for (const u of users) db.prepare("INSERT INTO users (id, name, color) VALUES (?, ?, ?)").run(u.id, u.name, u.color);
+  .map(([name, color]) => ({ id: nanoid(10), name, username: name.toLowerCase(), color }));
+for (const u of users)
+  db.prepare("INSERT INTO users (id, username, name, color, password_hash) VALUES (?, ?, ?, ?, ?)").run(u.id, u.username, u.name, u.color, hash);
 
-const albums = [
-  { name: "Lisbon Trip", emoji: "🌊", n: 14 }, { name: "Sam's Birthday", emoji: "🎂", n: 9 },
-  { name: "Sunday Hikes", emoji: "🥾", n: 7 }, { name: "Friendsgiving", emoji: "🦃", n: 5 },
+const spaces = [
+  { name: "Sorority Sisters", emoji: "💗", code: "SISTER", members: users, albums: [
+    { name: "Bid Day", emoji: "🎀", n: 12 }, { name: "Spring Formal", emoji: "✨", n: 9 }, { name: "Sisterhood Retreat", emoji: "🏕️", n: 7 }] },
+  { name: "Lisbon Crew", emoji: "🌊", code: "LISBON", members: [users[0], users[1]], albums: [{ name: "Lisbon Trip", emoji: "🌊", n: 8 }] },
 ];
-const weights = [6, 4, 3, 2, 1]; // who uploads most
-const pick = () => { let r = Math.random() * 16; for (let i = 0; i < weights.length; i++) if ((r -= weights[i]) < 0) return users[i]; return users[0]; };
-const peopleNames = ["Maya", "Leo", "Priya", "Sam", "Jordan", "Grandma Rosa"];
-const personIds = peopleNames.map((name) => {
-  const id = nanoid(10); db.prepare("INSERT INTO people (id, name) VALUES (?, ?)").run(id, name); return id;
-});
-
+const pick = <T,>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
 let t = Math.floor(Date.now() / 1000) - 20 * 86400;
-for (const a of albums) {
-  const albumId = nanoid(10);
-  db.prepare("INSERT INTO albums (id, name, emoji, created_by, created_at) VALUES (?, ?, ?, ?, ?)").run(albumId, a.name, a.emoji, users[0].id, t);
-  for (let i = 0; i < a.n; i++) {
-    const [w, h] = sizes[Math.floor(Math.random() * sizes.length)];
-    const [c1, c2, s] = palettes[Math.floor(Math.random() * palettes.length)];
-    const filename = nanoid(16) + ".png";
-    const buf = gradientPng(w / 2, h / 2, c1, c2, s);
-    fs.writeFileSync(path.join(UPLOAD_DIR, filename), buf);
-    const photoId = nanoid(12);
-    t += Math.floor(Math.random() * 40000);
-    db.prepare(`INSERT INTO photos (id, album_id, uploaded_by, filename, original_name, mime, size, created_at)
-                VALUES (?, ?, ?, ?, ?, 'image/png', ?, ?)`).run(photoId, albumId, pick().id, filename, `IMG_${1000 + i}.png`, buf.length, t);
-    const tagged = new Set(Array.from({ length: Math.floor(Math.random() * 3) }, () => personIds[Math.floor(Math.random() * personIds.length)]));
-    for (const pid of tagged) db.prepare("INSERT INTO photo_people (photo_id, person_id) VALUES (?, ?)").run(photoId, pid);
-    for (const u of users) if (Math.random() < 0.45) db.prepare("INSERT INTO likes (user_id, photo_id) VALUES (?, ?)").run(u.id, photoId);
+let total = 0;
+for (const sp of spaces) {
+  const spaceId = nanoid(10);
+  db.prepare("INSERT INTO spaces (id, name, emoji, invite_code, created_by) VALUES (?, ?, ?, ?, ?)").run(spaceId, sp.name, sp.emoji, sp.code, users[0].id);
+  sp.members.forEach((u, i) => db.prepare("INSERT INTO space_members (space_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)")
+    .run(spaceId, u.id, i === 0 ? "owner" : "member", t + i));
+  const personIds = [...sp.members.map((u) => u.name), ...(sp.members.length > 2 ? ["Grandma Rosa"] : [])].map((name) => {
+    const id = nanoid(10); db.prepare("INSERT INTO people (id, space_id, name) VALUES (?, ?, ?)").run(id, spaceId, name); return id;
+  });
+  // earlier members upload more, so the leaderboard has a story
+  const weighted = sp.members.flatMap((u, i) => Array(Math.max(1, Math.round(6 - i * 1.5))).fill(u));
+  for (const a of sp.albums) {
+    const albumId = nanoid(10);
+    db.prepare("INSERT INTO albums (id, space_id, name, emoji, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(albumId, spaceId, a.name, a.emoji, users[0].id, t);
+    for (let i = 0; i < a.n; i++) {
+      const [w, h] = pick(sizes);
+      const [c1, c2, s] = pick(palettes);
+      const filename = nanoid(16) + ".png";
+      const buf = gradientPng(w / 2, h / 2, c1, c2, s);
+      fs.writeFileSync(path.join(UPLOAD_DIR, filename), buf);
+      const photoId = nanoid(12);
+      t += Math.floor(Math.random() * 30000);
+      db.prepare(`INSERT INTO photos (id, album_id, uploaded_by, filename, original_name, mime, size, created_at)
+                  VALUES (?, ?, ?, ?, ?, 'image/png', ?, ?)`).run(photoId, albumId, pick(weighted).id, filename, `IMG_${1000 + i}.png`, buf.length, t);
+      for (const pid of new Set(Array.from({ length: Math.floor(Math.random() * 3) }, () => pick(personIds))))
+        db.prepare("INSERT INTO photo_people (photo_id, person_id) VALUES (?, ?)").run(photoId, pid);
+      for (const u of sp.members) if (Math.random() < 0.45) db.prepare("INSERT INTO likes (user_id, photo_id) VALUES (?, ?)").run(u.id, photoId);
+      total++;
+    }
   }
 }
-console.log(`Seeded ${users.length} users, ${albums.length} albums, ${albums.reduce((s, a) => s + a.n, 0)} photos.`);
+console.log(`Seeded ${users.length} accounts, ${spaces.length} spaces, ${total} photos.`);
+console.log(`Log in as ${users.map((u) => u.username).join(" / ")} with password "${PASSWORD}".`);
+console.log(`Invite codes: ${spaces.map((s) => `${s.name} = ${s.code}`).join(", ")}`);

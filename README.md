@@ -6,7 +6,15 @@
   <img src="docs/screenshots/4-leaderboard.png" width="220" alt="Leaderboard">
 </p>
 
-Shared photo albums for your friends. Five tabs:
+Private, invite-only photo spaces for your people (a sorority, a friend group, a team).
+
+- **Accounts**: sign up with a username and password; sessions are an httpOnly cookie.
+- **Spaces**: everything (albums, feed, people, leaderboard) lives inside a space. You only get in with
+  the space's **invite code**. Whoever creates a space is its owner: they see and share the code, can
+  make a new one (the old one stops working) and remove members. Switch spaces from the header.
+- The server checks membership on every request, including the photo files themselves.
+
+Inside a space there are five tabs:
 
 - **Feed**: the newest photos from everyone; like them (tap ♥ or double-tap the photo) and save favourites to your private Saved list.
 - **Albums**: create albums and browse them; drop photos straight into an album.
@@ -18,9 +26,12 @@ Shared photo albums for your friends. Five tabs:
 
 ```bash
 npm run setup   # installs root, server and client deps
-npm run seed    # optional: demo users, albums and photos (wipes local data)
+npm run seed    # optional: demo accounts, spaces and photos (wipes local data)
 npm run dev     # API on :3001, web app on http://localhost:5173
 ```
+
+After seeding, log in as `maya` (or `leo`, `priya`, `sam`, `jordan`) with password `password123`.
+Invite codes: `SISTER` (Sorority Sisters) and `LISBON` (Lisbon Crew).
 
 Requires Node 22.13+ (uses the built-in `node:sqlite`, so there are no native modules to compile).
 
@@ -52,5 +63,7 @@ client/src/pages/      Welcome, Albums, AlbumPage, People, Leaderboard
 
 ## Notes / next steps
 
-- **Auth** is a stand-in: you pick or create a profile, stored in localStorage and sent as `x-user-id`. Replace it before deploying.
+- **Before deploying**: serve over HTTPS and add `Secure` to the session cookie, put login and invite-code
+  rate limits in a shared store (they're in memory now), and consider password reset and email verification.
+- **Schema changes** reset the local database (see `SCHEMA_VERSION` in `server/src/db.ts`); run `npm run seed` again.
 - **People** are tagged by hand for now. `photo_people.box` already stores an optional face box so automatic face detection can fill it in.

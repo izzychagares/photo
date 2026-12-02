@@ -4,13 +4,14 @@ import path from "node:path";
 import fs from "node:fs";
 import { nanoid } from "nanoid";
 import { db, UPLOAD_DIR } from "./db.ts";
+import { hashPassword, newInviteCode, newToken, verifyPassword } from "./auth.ts";
 
 const app = express();
 app.use(express.json());
-app.use("/uploads", express.static(UPLOAD_DIR, { maxAge: "1y", immutable: true }));
 
 const COLORS = ["#ff5c8a", "#ff9447", "#9b6bff", "#22b8a0", "#3d8bff", "#e85ad8", "#f2b705", "#ff6b6b"];
 const ALLOWED = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/heic", "image/avif"]);
+const SESSION_DAYS = 30;
 
 const upload = multer({
   storage: multer.diskStorage({
@@ -22,12 +23,70 @@ const upload = multer({
 });
 
 // --- helpers --------------------------------------------------------------
-const userId = (req: Request) => String(req.header("x-user-id") ?? "");
+type User = { id: string; username: string; name: string; color: string };
+const fail = (res: Response, status: number, error: string) => res.status(status).json({ error });
+const param = (req: Request, key: string) => String(req.params[key]);
+
+function cookie(req: Request, name: string) {
+  for (const part of (req.headers.cookie ?? "").split(";")) {
+    const [k, ...v] = part.trim().split("=");
+    if (k === name) return decodeURIComponent(v.join("="));
+  }
+  return null;
+}
+function startSession(res: Response, userId: string) {
+  const token = newToken();
+  db.prepare("INSERT INTO sessions (token, user_id) VALUES (?, ?)").run(token, userId);
+  res.setHeader("Set-Cookie", `sid=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}`);
+}
+
+/** Tiny in-memory limiter for login and invite-code guesses. */
+const attempts = new Map<string, { n: number; until: number }>();
+function tooMany(key: string, max = 10, windowMs = 10 * 60_000) {
+  const now = Date.now();
+  const a = attempts.get(key);
+  if (!a || a.until < now) { attempts.set(key, { n: 1, until: now + windowMs }); return false; }
+  return ++a.n > max;
+}
+
 function requireUser(req: Request, res: Response, next: NextFunction) {
-  const u = db.prepare("SELECT id FROM users WHERE id = ?").get(userId(req));
-  if (!u) return res.status(401).json({ error: "Pick a profile first" });
+  const token = cookie(req, "sid");
+  const user = token && (db.prepare(`
+    SELECT u.id, u.username, u.name, u.color FROM sessions s JOIN users u ON u.id = s.user_id
+    WHERE s.token = ? AND s.created_at > unixepoch() - ?`).get(token, SESSION_DAYS * 86400) as User | undefined);
+  if (!user) return fail(res, 401, "Please log in");
+  res.locals.user = user;
   next();
 }
+const me = (res: Response) => res.locals.user as User;
+const roleIn = (spaceId: string, userId: string) =>
+  (db.prepare("SELECT role FROM space_members WHERE space_id = ? AND user_id = ?").get(spaceId, userId) as any)?.role as
+    | "owner" | "member" | undefined;
+
+/** For list endpoints: the current space comes from the x-space-id header and must be one of yours. */
+function requireSpace(req: Request, res: Response, next: NextFunction) {
+  const spaceId = String(req.header("x-space-id") ?? "");
+  if (!roleIn(spaceId, me(res).id)) return fail(res, 403, "You're not a member of this space");
+  res.locals.spaceId = spaceId;
+  next();
+}
+/** For single-resource endpoints: look up the resource's space and check membership. */
+function requireAccess(lookup: (id: string) => string | undefined, what: string) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const spaceId = lookup(param(req, "id"));
+    if (!spaceId || !roleIn(spaceId, me(res).id)) return fail(res, 404, `${what} not found`);
+    res.locals.spaceId = spaceId;
+    next();
+  };
+}
+const albumSpace = (id: string) => (db.prepare("SELECT space_id FROM albums WHERE id = ?").get(id) as any)?.space_id;
+const photoSpace = (id: string) =>
+  (db.prepare("SELECT a.space_id FROM photos p JOIN albums a ON a.id = p.album_id WHERE p.id = ?").get(id) as any)?.space_id;
+const personSpace = (id: string) => (db.prepare("SELECT space_id FROM people WHERE id = ?").get(id) as any)?.space_id;
+const canAlbum = requireAccess(albumSpace, "Album");
+const canPhoto = requireAccess(photoSpace, "Photo");
+const canPerson = requireAccess(personSpace, "Person");
+
 const photoRow = `
   p.id, p.album_id AS albumId, p.original_name AS originalName, p.size, p.created_at AS createdAt,
   '/uploads/' || p.filename AS url,
@@ -40,112 +99,184 @@ function withPeople<T extends { id: string }>(photos: T[]) {
     people: (q.all(p.id) as any[]).map((r) => ({ id: r.id, name: r.name, box: r.box ? JSON.parse(r.box) : null })),
   }));
 }
+function mySpaces(userId: string) {
+  return db.prepare(`
+    SELECT s.id, s.name, s.emoji, m.role,
+           (SELECT COUNT(*) FROM space_members WHERE space_id = s.id) AS memberCount
+    FROM space_members m JOIN spaces s ON s.id = m.space_id
+    WHERE m.user_id = ? ORDER BY m.joined_at`).all(userId);
+}
 
-// --- users ----------------------------------------------------------------
-app.get("/api/users", (_req, res) => {
-  res.json(db.prepare("SELECT id, name, color FROM users ORDER BY created_at").all());
-});
-app.post("/api/users", (req, res) => {
+// --- auth -----------------------------------------------------------------
+app.post("/api/auth/signup", (req, res) => {
   const name = String(req.body?.name ?? "").trim().slice(0, 40);
-  if (!name) return res.status(400).json({ error: "Name required" });
+  const username = String(req.body?.username ?? "").trim().toLowerCase();
+  const password = String(req.body?.password ?? "");
+  if (!name) return fail(res, 400, "What should we call you?");
+  if (!/^[a-z0-9_.]{3,20}$/.test(username)) return fail(res, 400, "Usernames are 3–20 letters, numbers, _ or .");
+  if (password.length < 8) return fail(res, 400, "Passwords need at least 8 characters");
+  if (db.prepare("SELECT 1 FROM users WHERE username = ?").get(username)) return fail(res, 409, "That username is taken");
   const count = (db.prepare("SELECT COUNT(*) c FROM users").get() as any).c;
-  const user = { id: nanoid(10), name, color: COLORS[count % COLORS.length] };
-  db.prepare("INSERT INTO users (id, name, color) VALUES (?, ?, ?)").run(user.id, user.name, user.color);
-  res.status(201).json(user);
+  const user = { id: nanoid(10), username, name, color: COLORS[count % COLORS.length] };
+  db.prepare("INSERT INTO users (id, username, name, color, password_hash) VALUES (?, ?, ?, ?, ?)")
+    .run(user.id, username, name, user.color, hashPassword(password));
+  startSession(res, user.id);
+  res.status(201).json({ user, spaces: [] });
+});
+app.post("/api/auth/login", (req, res) => {
+  const username = String(req.body?.username ?? "").trim().toLowerCase();
+  if (tooMany(`login:${req.ip}:${username}`)) return fail(res, 429, "Too many tries. Wait a few minutes.");
+  const row = db.prepare("SELECT id, username, name, color, password_hash FROM users WHERE username = ?").get(username) as any;
+  if (!row || !verifyPassword(String(req.body?.password ?? ""), row.password_hash)) return fail(res, 401, "Wrong username or password");
+  startSession(res, row.id);
+  const { password_hash: _, ...user } = row;
+  res.json({ user, spaces: mySpaces(row.id) });
+});
+app.post("/api/auth/logout", (req, res) => {
+  const token = cookie(req, "sid");
+  if (token) db.prepare("DELETE FROM sessions WHERE token = ?").run(token);
+  res.setHeader("Set-Cookie", "sid=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0");
+  res.status(204).end();
+});
+app.get("/api/me", requireUser, (_req, res) => res.json({ user: me(res), spaces: mySpaces(me(res).id) }));
+
+// --- spaces ---------------------------------------------------------------
+app.post("/api/spaces", requireUser, (req, res) => {
+  const name = String(req.body?.name ?? "").trim().slice(0, 50);
+  const emoji = String(req.body?.emoji ?? "💗").slice(0, 8);
+  if (!name) return fail(res, 400, "Give your space a name");
+  const id = nanoid(10);
+  db.prepare("INSERT INTO spaces (id, name, emoji, invite_code, created_by) VALUES (?, ?, ?, ?, ?)").run(id, name, emoji, newInviteCode(), me(res).id);
+  db.prepare("INSERT INTO space_members (space_id, user_id, role) VALUES (?, ?, 'owner')").run(id, me(res).id);
+  res.status(201).json({ id, name, emoji, role: "owner", memberCount: 1 });
+});
+app.post("/api/spaces/join", requireUser, (req, res) => {
+  if (tooMany(`join:${me(res).id}`)) return fail(res, 429, "Too many tries. Wait a few minutes.");
+  const code = String(req.body?.code ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const space = db.prepare("SELECT id, name, emoji FROM spaces WHERE invite_code = ?").get(code) as any;
+  if (!space) return fail(res, 404, "That code doesn't match any space");
+  db.prepare("INSERT OR IGNORE INTO space_members (space_id, user_id, role) VALUES (?, ?, 'member')").run(space.id, me(res).id);
+  res.json({ ...space, role: roleIn(space.id, me(res).id) });
+});
+app.get("/api/spaces/:id", requireUser, (req, res) => {
+  const role = roleIn(param(req, "id"), me(res).id);
+  if (!role) return fail(res, 404, "Space not found");
+  const space = db.prepare("SELECT id, name, emoji, invite_code AS inviteCode FROM spaces WHERE id = ?").get(param(req, "id")) as any;
+  const members = db.prepare(`SELECT u.id, u.name, u.username, u.color, m.role FROM space_members m JOIN users u ON u.id = m.user_id
+                              WHERE m.space_id = ? ORDER BY m.role = 'owner' DESC, u.name`).all(space.id);
+  res.json({ ...space, inviteCode: role === "owner" ? space.inviteCode : null, role, members });
+});
+app.post("/api/spaces/:id/invite-code", requireUser, (req, res) => {
+  if (roleIn(param(req, "id"), me(res).id) !== "owner") return fail(res, 403, "Only owners can reset the code");
+  const code = newInviteCode();
+  db.prepare("UPDATE spaces SET invite_code = ? WHERE id = ?").run(code, param(req, "id"));
+  res.json({ inviteCode: code });
+});
+/** Owners remove members; anyone can remove themselves (leave). Owners can't leave their own space. */
+app.delete("/api/spaces/:id/members/:userId", requireUser, (req, res) => {
+  const spaceId = param(req, "id"), target = param(req, "userId");
+  const myRole = roleIn(spaceId, me(res).id);
+  const targetRole = roleIn(spaceId, target);
+  if (!myRole || !targetRole) return fail(res, 404, "Member not found");
+  if (targetRole === "owner") return fail(res, 400, "Owners can't be removed");
+  if (target !== me(res).id && myRole !== "owner") return fail(res, 403, "Only owners can remove members");
+  db.prepare("DELETE FROM space_members WHERE space_id = ? AND user_id = ?").run(spaceId, target);
+  res.status(204).end();
+});
+
+// --- photo files: only members of the photo's space can load them -----------
+app.get("/uploads/:file", requireUser, (req, res) => {
+  const row = db.prepare("SELECT a.space_id FROM photos p JOIN albums a ON a.id = p.album_id WHERE p.filename = ?").get(param(req, "file")) as any;
+  if (!row || !roleIn(row.space_id, me(res).id)) return res.status(404).end();
+  res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
+  res.sendFile(path.join(UPLOAD_DIR, path.basename(param(req, "file"))));
 });
 
 // --- albums ---------------------------------------------------------------
-app.get("/api/albums", (_req, res) => {
+app.get("/api/albums", requireUser, requireSpace, (_req, res) => {
   const albums = db.prepare(`
     SELECT a.id, a.name, a.emoji, a.created_at AS createdAt,
            (SELECT COUNT(*) FROM photos WHERE album_id = a.id) AS photoCount,
            (SELECT COUNT(DISTINCT uploaded_by) FROM photos WHERE album_id = a.id) AS contributorCount
-    FROM albums a ORDER BY a.created_at DESC`).all() as any[];
+    FROM albums a WHERE a.space_id = ? ORDER BY a.created_at DESC`).all(res.locals.spaceId) as any[];
   const covers = db.prepare(`SELECT '/uploads/' || filename AS url FROM photos WHERE album_id = ? ORDER BY created_at DESC LIMIT 4`);
   res.json(albums.map((a) => ({ ...a, covers: (covers.all(a.id) as any[]).map((c) => c.url) })));
 });
-app.post("/api/albums", requireUser, (req, res) => {
+app.post("/api/albums", requireUser, requireSpace, (req, res) => {
   const name = String(req.body?.name ?? "").trim().slice(0, 60);
   const emoji = String(req.body?.emoji ?? "📷").slice(0, 8);
-  if (!name) return res.status(400).json({ error: "Album name required" });
+  if (!name) return fail(res, 400, "Album name required");
   const id = nanoid(10);
-  db.prepare("INSERT INTO albums (id, name, emoji, created_by) VALUES (?, ?, ?, ?)").run(id, name, emoji, userId(req));
+  db.prepare("INSERT INTO albums (id, space_id, name, emoji, created_by) VALUES (?, ?, ?, ?, ?)").run(id, res.locals.spaceId, name, emoji, me(res).id);
   res.status(201).json({ id, name, emoji });
 });
-app.get("/api/albums/:id", (req, res) => {
-  const album = db.prepare("SELECT id, name, emoji, created_at AS createdAt FROM albums WHERE id = ?").get(String(req.params.id));
-  if (!album) return res.status(404).json({ error: "Album not found" });
+app.get("/api/albums/:id", requireUser, canAlbum, (req, res) => {
+  const album = db.prepare("SELECT id, name, emoji, created_at AS createdAt FROM albums WHERE id = ?").get(param(req, "id"));
   const photos = db.prepare(`SELECT ${photoRow} FROM photos p LEFT JOIN users u ON u.id = p.uploaded_by
-                             WHERE p.album_id = ? ORDER BY p.created_at DESC, p.rowid DESC`).all(String(req.params.id)) as any[];
-  res.json({ ...album, photos: withPeople(photos) });
+                             WHERE p.album_id = ? ORDER BY p.created_at DESC, p.rowid DESC`).all(param(req, "id")) as any[];
+  res.json({ ...(album as object), photos: withPeople(photos) });
 });
-app.delete("/api/albums/:id", requireUser, (req, res) => {
-  const files = db.prepare("SELECT filename FROM photos WHERE album_id = ?").all(String(req.params.id)) as any[];
-  db.prepare("DELETE FROM albums WHERE id = ?").run(String(req.params.id));
+app.delete("/api/albums/:id", requireUser, canAlbum, (req, res) => {
+  const files = db.prepare("SELECT filename FROM photos WHERE album_id = ?").all(param(req, "id")) as any[];
+  db.prepare("DELETE FROM albums WHERE id = ?").run(param(req, "id"));
   files.forEach((f) => fs.rm(path.join(UPLOAD_DIR, f.filename), { force: true }, () => {}));
   res.status(204).end();
 });
 
 // --- photos ---------------------------------------------------------------
-app.post("/api/albums/:id/photos", requireUser, upload.array("photos", 50), (req, res) => {
-  const album = db.prepare("SELECT id FROM albums WHERE id = ?").get(String(req.params.id));
+app.post("/api/albums/:id/photos", requireUser, canAlbum, upload.array("photos", 50), (req, res) => {
   const files = (req.files as Express.Multer.File[]) ?? [];
-  if (!album) {
-    files.forEach((f) => fs.rmSync(f.path, { force: true }));
-    return res.status(404).json({ error: "Album not found" });
-  }
   const ins = db.prepare(`INSERT INTO photos (id, album_id, uploaded_by, filename, original_name, mime, size)
                           VALUES (?, ?, ?, ?, ?, ?, ?)`);
-  for (const f of files) ins.run(nanoid(12), String(req.params.id), userId(req), f.filename, f.originalname, f.mimetype, f.size);
+  for (const f of files) ins.run(nanoid(12), param(req, "id"), me(res).id, f.filename, f.originalname, f.mimetype, f.size);
   res.status(201).json({ uploaded: files.length });
 });
-app.get("/api/photos/:id/download", (req, res) => {
-  const p = db.prepare("SELECT filename, original_name FROM photos WHERE id = ?").get(String(req.params.id)) as any;
-  if (!p) return res.status(404).end();
+app.get("/api/photos/:id/download", requireUser, canPhoto, (req, res) => {
+  const p = db.prepare("SELECT filename, original_name FROM photos WHERE id = ?").get(param(req, "id")) as any;
   res.download(path.join(UPLOAD_DIR, p.filename), p.original_name);
 });
-app.delete("/api/photos/:id", requireUser, (req, res) => {
-  const p = db.prepare("SELECT filename FROM photos WHERE id = ?").get(String(req.params.id)) as any;
-  if (!p) return res.status(404).end();
-  db.prepare("DELETE FROM photos WHERE id = ?").run(String(req.params.id));
+app.delete("/api/photos/:id", requireUser, canPhoto, (req, res) => {
+  const p = db.prepare("SELECT filename FROM photos WHERE id = ?").get(param(req, "id")) as any;
+  db.prepare("DELETE FROM photos WHERE id = ?").run(param(req, "id"));
   fs.rm(path.join(UPLOAD_DIR, p.filename), { force: true }, () => {});
   res.status(204).end();
 });
 
 // --- people in photos -----------------------------------------------------
-app.get("/api/people", (_req, res) => {
+app.get("/api/people", requireUser, requireSpace, (_req, res) => {
   res.json(db.prepare(`
     SELECT pe.id, pe.name, COUNT(pp.photo_id) AS photoCount,
            (SELECT '/uploads/' || ph.filename FROM photo_people x JOIN photos ph ON ph.id = x.photo_id
              WHERE x.person_id = pe.id ORDER BY ph.created_at DESC LIMIT 1) AS coverUrl
     FROM people pe LEFT JOIN photo_people pp ON pp.person_id = pe.id
-    GROUP BY pe.id HAVING photoCount > 0 ORDER BY photoCount DESC, pe.name`).all());
+    WHERE pe.space_id = ?
+    GROUP BY pe.id HAVING photoCount > 0 ORDER BY photoCount DESC, pe.name`).all(res.locals.spaceId));
 });
-app.get("/api/people/:id", (req, res) => {
-  const person = db.prepare("SELECT id, name FROM people WHERE id = ?").get(String(req.params.id));
-  if (!person) return res.status(404).json({ error: "Person not found" });
+app.get("/api/people/:id", requireUser, canPerson, (req, res) => {
+  const person = db.prepare("SELECT id, name FROM people WHERE id = ?").get(param(req, "id"));
   const photos = db.prepare(`SELECT ${photoRow} FROM photo_people pp JOIN photos p ON p.id = pp.photo_id
                              LEFT JOIN users u ON u.id = p.uploaded_by
-                             WHERE pp.person_id = ? ORDER BY p.created_at DESC`).all(String(req.params.id)) as any[];
-  res.json({ ...person, photos: withPeople(photos) });
+                             WHERE pp.person_id = ? ORDER BY p.created_at DESC`).all(param(req, "id")) as any[];
+  res.json({ ...(person as object), photos: withPeople(photos) });
 });
-app.post("/api/photos/:id/people", requireUser, (req, res) => {
+app.post("/api/photos/:id/people", requireUser, canPhoto, (req, res) => {
   const name = String(req.body?.name ?? "").trim().slice(0, 40);
-  if (!name) return res.status(400).json({ error: "Name required" });
-  db.prepare("INSERT INTO people (id, name) VALUES (?, ?) ON CONFLICT(name) DO NOTHING").run(nanoid(10), name);
-  const person = db.prepare("SELECT id, name FROM people WHERE name = ?").get(name) as any;
+  if (!name) return fail(res, 400, "Name required");
+  const spaceId = res.locals.spaceId;
+  db.prepare("INSERT INTO people (id, space_id, name) VALUES (?, ?, ?) ON CONFLICT(space_id, name) DO NOTHING").run(nanoid(10), spaceId, name);
+  const person = db.prepare("SELECT id, name FROM people WHERE space_id = ? AND name = ?").get(spaceId, name) as any;
   const box = req.body?.box ? JSON.stringify(req.body.box) : null;
-  db.prepare("INSERT OR REPLACE INTO photo_people (photo_id, person_id, box) VALUES (?, ?, ?)").run(String(req.params.id), person.id, box);
+  db.prepare("INSERT OR REPLACE INTO photo_people (photo_id, person_id, box) VALUES (?, ?, ?)").run(param(req, "id"), person.id, box);
   res.status(201).json(person);
 });
-app.delete("/api/photos/:id/people/:personId", requireUser, (req, res) => {
-  db.prepare("DELETE FROM photo_people WHERE photo_id = ? AND person_id = ?").run(String(req.params.id), String(req.params.personId));
+app.delete("/api/photos/:id/people/:personId", requireUser, canPhoto, (req, res) => {
+  db.prepare("DELETE FROM photo_people WHERE photo_id = ? AND person_id = ?").run(param(req, "id"), param(req, "personId"));
   res.status(204).end();
 });
 
-// --- feed: newest photos everywhere, with likes and the viewer's saves --------
-app.get("/api/feed", (req, res) => {
-  const me = userId(req);
+// --- feed: newest photos in the space, with likes and the viewer's saves ----
+app.get("/api/feed", requireUser, requireSpace, (req, res) => {
+  const uid = me(res).id;
   const savedOnly = req.query.saved === "1";
   const photos = db.prepare(`
     SELECT ${photoRow}, a.name AS albumName, a.emoji AS albumEmoji,
@@ -154,30 +285,34 @@ app.get("/api/feed", (req, res) => {
            EXISTS (SELECT 1 FROM saves WHERE photo_id = p.id AND user_id = ?) AS saved
     FROM photos p JOIN albums a ON a.id = p.album_id LEFT JOIN users u ON u.id = p.uploaded_by
     ${savedOnly ? "JOIN saves s ON s.photo_id = p.id AND s.user_id = ?" : ""}
+    WHERE a.space_id = ?
     ORDER BY ${savedOnly ? "s.created_at" : "p.created_at"} DESC, p.rowid DESC LIMIT 100`)
-    .all(...(savedOnly ? [me, me, me] : [me, me])) as any[];
+    .all(...(savedOnly ? [uid, uid, uid] : [uid, uid]), res.locals.spaceId) as any[];
   res.json(withPeople(photos.map((p) => ({ ...p, liked: !!p.liked, saved: !!p.saved }))));
 });
 for (const [route, table] of [["like", "likes"], ["save", "saves"]] as const) {
-  app.post(`/api/photos/:id/${route}`, requireUser, (req, res) => {
-    db.prepare(`INSERT OR IGNORE INTO ${table} (user_id, photo_id) VALUES (?, ?)`).run(userId(req), String(req.params.id));
+  app.post(`/api/photos/:id/${route}`, requireUser, canPhoto, (req, res) => {
+    db.prepare(`INSERT OR IGNORE INTO ${table} (user_id, photo_id) VALUES (?, ?)`).run(me(res).id, param(req, "id"));
     res.status(204).end();
   });
-  app.delete(`/api/photos/:id/${route}`, requireUser, (req, res) => {
-    db.prepare(`DELETE FROM ${table} WHERE user_id = ? AND photo_id = ?`).run(userId(req), String(req.params.id));
+  app.delete(`/api/photos/:id/${route}`, requireUser, canPhoto, (req, res) => {
+    db.prepare(`DELETE FROM ${table} WHERE user_id = ? AND photo_id = ?`).run(me(res).id, param(req, "id"));
     res.status(204).end();
   });
 }
 
-// --- leaderboard ----------------------------------------------------------
-app.get("/api/leaderboard", (_req, res) => {
+// --- leaderboard: members of the space, counting photos in this space -------
+app.get("/api/leaderboard", requireUser, requireSpace, (_req, res) => {
   res.json(db.prepare(`
     SELECT u.id, u.name, u.color,
            COUNT(p.id) AS photoCount,
            COUNT(CASE WHEN p.created_at >= unixepoch() - 7*86400 THEN 1 END) AS thisWeek,
            COUNT(DISTINCT p.album_id) AS albumCount
-    FROM users u LEFT JOIN photos p ON p.uploaded_by = u.id
-    GROUP BY u.id ORDER BY photoCount DESC, u.created_at`).all());
+    FROM space_members m JOIN users u ON u.id = m.user_id
+    LEFT JOIN albums a ON a.space_id = m.space_id
+    LEFT JOIN photos p ON p.album_id = a.id AND p.uploaded_by = u.id
+    WHERE m.space_id = ?
+    GROUP BY u.id ORDER BY photoCount DESC, m.joined_at`).all(res.locals.spaceId));
 });
 
 const PORT = Number(process.env.PORT ?? 3001);

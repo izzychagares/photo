@@ -8,11 +8,14 @@ import { AlbumPage } from './pages/AlbumPage'
 import { AddPhotos } from './pages/AddPhotos'
 import { Leaderboard } from './pages/Leaderboard'
 import { People, PersonPage } from './pages/People'
+import { JoinSpace } from './pages/JoinSpace'
+import { SpaceSettings } from './pages/SpaceSettings'
 
 export default function App() {
-  const { user, loading } = useUser()
+  const { user, space, loading } = useUser()
   if (loading) return null
   if (!user) return <Welcome />
+  if (!space) return <JoinSpace standalone />
   return (
     <Routes>
       <Route element={<Layout />}>
@@ -23,6 +26,8 @@ export default function App() {
         <Route path="people" element={<People />} />
         <Route path="people/:id" element={<PersonPage />} />
         <Route path="leaderboard" element={<Leaderboard />} />
+        <Route path="join" element={<JoinSpace />} />
+        <Route path="space" element={<SpaceSettings />} />
       </Route>
     </Routes>
   )
