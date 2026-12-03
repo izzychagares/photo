@@ -1,15 +1,23 @@
-export type User = { id: string; name: string; color: string }
-export type Account = User & { username: string; email: string | null; phone: string | null }
+export type User = { id: string; name: string; color: string; avatar: string | null }
+export const THEMES = ['butter', 'lilac', 'matcha', 'peach', 'ocean', 'cherry'] as const
+export type Theme = (typeof THEMES)[number]
+export type Account = User & {
+  username: string; email: string | null; phone: string | null
+  /** "MM-DD" (no year), or null */
+  birthday: string | null; theme: Theme
+}
+export type ProfilePatch = { name?: string; birthday?: string | null; theme?: Theme }
+export type Birthday = User & { birthday: string; wishers: User[]; wishedByMe: boolean }
 export type Contact = { email?: string; phone?: string }
 export type Role = 'owner' | 'member'
 export type SpaceSummary = { id: string; name: string; emoji: string; role: Role; memberCount: number }
-export type Member = Account & { role: Role }
+export type Member = User & { username: string; role: Role }
 export type SpaceDetail = { id: string; name: string; emoji: string; role: Role; inviteCode: string | null; members: Member[] }
 export type Me = { user: Account; spaces: SpaceSummary[] }
 export type Person = { id: string; name: string; box: { x: number; y: number; w: number; h: number } | null }
 export type Photo = {
   id: string; albumId: string; url: string; originalName: string; size: number; createdAt: number
-  uploaderId: string | null; uploaderName: string | null; uploaderColor: string | null; people: Person[]
+  uploaderId: string | null; uploaderName: string | null; uploaderColor: string | null; uploaderAvatar: string | null; people: Person[]
 }
 export type FeedPhoto = Photo & {
   albumName: string; albumEmoji: string; likeCount: number; liked: boolean; saved: boolean
@@ -49,6 +57,17 @@ const httpApi = {
   updateContact: (password: string, contact: Contact) =>
     req<Me>('/api/me/contact', { method: 'PUT', body: JSON.stringify({ password, ...contact }) }),
   logout: () => req<void>('/api/auth/logout', { method: 'POST' }),
+  updateProfile: (patch: ProfilePatch) => req<Me>('/api/me', { method: 'PATCH', body: JSON.stringify(patch) }),
+  /** Send an already-resized image (see lib/image.ts). */
+  uploadAvatar: (image: Blob) => {
+    const fd = new FormData()
+    fd.append('avatar', image, 'avatar.jpg')
+    return req<Me>('/api/me/avatar', { method: 'POST', body: fd })
+  },
+  removeAvatar: () => req<Me>('/api/me/avatar', { method: 'DELETE' }),
+  /** Members of the current space who added a birthday, with this year's wishes. */
+  birthdays: () => req<Birthday[]>('/api/birthdays'),
+  wishBirthday: (userId: string) => req<void>(`/api/birthdays/${userId}/wish`, { method: 'POST' }),
   createSpace: (name: string, emoji: string) =>
     req<SpaceSummary>('/api/spaces', { method: 'POST', body: JSON.stringify({ name, emoji }) }),
   joinSpace: (code: string) => req<SpaceSummary>('/api/spaces/join', { method: 'POST', body: JSON.stringify({ code }) }),

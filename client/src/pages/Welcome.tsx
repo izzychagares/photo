@@ -28,12 +28,12 @@ export function Welcome() {
     <div className="flex min-h-dvh items-center justify-center p-4">
       <div className="animate-fade-up w-full max-w-sm">
         <div className="text-center">
-          <img src={logo} alt="" className="mx-auto mb-5 size-20 -rotate-6 drop-shadow-[0_10px_20px_rgba(255,79,154,0.35)]" />
+          <img src={logo} alt="" className="mx-auto mb-5 size-20 -rotate-6 drop-shadow-[0_10px_20px_color-mix(in_srgb,var(--color-pink)_35%,transparent)]" />
           <h1 className="text-4xl font-extrabold tracking-tight">myphoto</h1>
           <p className="mt-2 text-ink/60">Private photo spaces for your people 💛</p>
         </div>
 
-        <div className="mt-8 rounded-[28px] bg-white/85 p-5 shadow-[0_10px_40px_-12px_rgba(255,79,154,0.35)] ring-1 ring-pink/10">
+        <div className="mt-8 rounded-[28px] bg-white/85 p-5 shadow-[0_10px_40px_-12px_color-mix(in_srgb,var(--color-pink)_35%,transparent)] ring-1 ring-pink/10">
           <div className="mb-5 flex rounded-full bg-blush/50 p-1">
             {(['login', 'signup'] as const).map((m) => (
               <button key={m} type="button" onClick={() => { setMode(m); submit.reset() }}

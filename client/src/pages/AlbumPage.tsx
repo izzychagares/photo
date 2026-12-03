@@ -33,7 +33,7 @@ export function AlbumPage() {
           <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">{album.emoji} {album.name}</h1>
           <div className="mt-2 flex items-center gap-3">
             <div className="flex -space-x-2">
-              {contributors.slice(0, 6).map((p) => <Avatar key={p.uploaderId} name={p.uploaderName!} color={p.uploaderColor!} size={26} ring />)}
+              {contributors.slice(0, 6).map((p) => <Avatar key={p.uploaderId} name={p.uploaderName!} color={p.uploaderColor!} src={p.uploaderAvatar} size={26} ring />)}
             </div>
             <span className="text-sm text-black/50">{album.photos.length} photos</span>
           </div>

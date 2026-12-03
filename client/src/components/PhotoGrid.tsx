@@ -12,7 +12,7 @@ export function PhotoGrid({ photos, onOpen }: { photos: Photo[]; onOpen: (index:
           <img src={p.url} alt={p.originalName} loading="lazy"
             className="w-full transition duration-500 group-hover:scale-[1.03]" />
           <div className="absolute inset-x-0 bottom-0 flex items-center gap-2 bg-gradient-to-t from-black/50 to-transparent p-3 opacity-0 transition group-hover:opacity-100">
-            {p.uploaderName && <Avatar name={p.uploaderName} color={p.uploaderColor!} size={22} />}
+            {p.uploaderName && <Avatar name={p.uploaderName} color={p.uploaderColor!} src={p.uploaderAvatar} size={22} />}
             {p.people.length > 0 && (
               <span className="truncate text-xs font-semibold text-white">{p.people.map((x) => x.name).join(', ')}</span>
             )}

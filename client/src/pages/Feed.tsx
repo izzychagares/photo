@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bookmark, Heart, Plus } from 'lucide-react'
 import { api, type FeedPhoto } from '../lib/api'
 import { Avatar } from '../components/Avatar'
+import { BirthdayBanner } from '../components/Birthdays'
 import { useToast } from '../components/Toast'
 import { timeAgo } from '../lib/cheers'
 
@@ -34,10 +35,10 @@ function FeedCard({ photo, index, savedView }: { photo: FeedPhoto; index: number
   }
 
   return (
-    <article className="animate-fade-up overflow-hidden rounded-[28px] bg-white/90 p-3 shadow-[0_8px_30px_-12px_rgba(59,31,58,0.18)] ring-1 ring-black/5"
+    <article className="animate-fade-up overflow-hidden rounded-[28px] bg-white/90 p-3 shadow-[0_8px_30px_-12px_color-mix(in_srgb,var(--color-ink)_18%,transparent)] ring-1 ring-black/5"
       style={{ animationDelay: `${Math.min(index, 6) * 60}ms` }}>
       <header className="flex items-center gap-3 px-1 pb-3">
-        {photo.uploaderName && <Avatar name={photo.uploaderName} color={photo.uploaderColor!} size={36} />}
+        {photo.uploaderName && <Avatar name={photo.uploaderName} color={photo.uploaderColor!} src={photo.uploaderAvatar} size={36} />}
         <div className="min-w-0 flex-1 leading-tight">
           <div className="truncate text-sm font-bold">{photo.uploaderName ?? 'Someone'}</div>
           <Link to={`/albums/${photo.albumId}`} className="truncate text-xs text-ink/55 hover:text-pink">
@@ -50,7 +51,7 @@ function FeedCard({ photo, index, savedView }: { photo: FeedPhoto; index: number
       <div className="relative select-none overflow-hidden rounded-[20px] bg-blush/40" onClick={onImageTap}>
         <img src={photo.url} alt={photo.originalName} loading="lazy" className="w-full" draggable={false} />
         {burst > 0 && (
-          <Heart key={burst} className="animate-heart pointer-events-none absolute inset-0 m-auto size-28 fill-white text-white drop-shadow-[0_6px_20px_rgba(255,79,154,0.6)]" />
+          <Heart key={burst} className="animate-heart pointer-events-none absolute inset-0 m-auto size-28 fill-white text-white drop-shadow-[0_6px_20px_color-mix(in_srgb,var(--color-pink)_60%,transparent)]" />
         )}
       </div>
 
@@ -90,6 +91,8 @@ export function Feed() {
           ))}
         </div>
       </div>
+
+      {!saved && <BirthdayBanner />}
 
       <div className="space-y-5">
         {photos?.map((p, i) => <FeedCard key={p.id} photo={p} index={i} savedView={saved} />)}

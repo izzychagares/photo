@@ -22,6 +22,17 @@ export function newInviteCode() {
   return Array.from(crypto.randomBytes(6), (b) => alphabet[b % alphabet.length]).join("");
 }
 
+export const THEMES = ["butter", "lilac", "matcha", "peach", "ocean", "cherry"] as const;
+
+/** "MM-DD" for a real calendar day (Feb 29 allowed), or null. */
+export function normalizeBirthday(raw: unknown) {
+  const m = /^(\d{2})-(\d{2})$/.exec(String(raw ?? ""));
+  if (!m) return null;
+  const month = Number(m[1]), day = Number(m[2]);
+  const daysIn = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+  return daysIn && day >= 1 && day <= daysIn ? m[0] : null;
+}
+
 /** Lowercased email, or null if it doesn't look like one. */
 export function normalizeEmail(raw: unknown) {
   const email = String(raw ?? "").trim().toLowerCase();

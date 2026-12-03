@@ -3,7 +3,7 @@
 <p>
   <img src="docs/screenshots/2-feed.png" width="220" alt="Feed">
   <img src="docs/screenshots/3-add-photos.png" width="220" alt="Add photos">
-  <img src="docs/screenshots/4-leaderboard.png" width="220" alt="Leaderboard">
+  <img src="docs/screenshots/8-customize.png" width="220" alt="Themes, profile picture and birthday">
 </p>
 
 Private, invite-only photo spaces for your people (a sorority, a friend group, a team).
@@ -14,6 +14,12 @@ Private, invite-only photo spaces for your people (a sorority, a friend group, a
   the space's **invite code**. Whoever creates a space is its owner: they see and share the code, can
   make a new one (the old one stops working) and remove members. Switch spaces from the header.
 - The server checks membership on every request, including the photo files themselves.
+- **Make it yours** (Account page): pick a theme (Butter, Lilac, Matcha, Peach, Ocean, Cherry), upload a
+  profile picture (cropped to a square on your device before upload), change your display name and add
+  your birthday (month and day only).
+- **Birthdays**: on someone's birthday everyone in their spaces gets a card at the top of the Feed (and a
+  dot on the Feed tab) to send wishes; the birthday person sees who sent them. People shows who's
+  coming up. Notifications are in-app for now; push, email or SMS need a deployed server.
 
 Inside a space there are five tabs:
 
@@ -49,17 +55,17 @@ artifact preview. The normal `npm run dev` app is unaffected.
 |---------|--------|
 | Web     | React 19 · Vite · TypeScript · Tailwind CSS v4 · TanStack Query · React Router · lucide icons |
 | API     | Express 5 · Multer (uploads) · `node:sqlite` · run with `tsx` |
-| Storage | `server/data/myphoto.db` + `server/data/uploads/` (git-ignored) |
+| Storage | `server/data/myphoto.db` + `server/data/uploads/` (profile pictures in `uploads/avatars/`; all git-ignored) |
 
 ## Layout
 
 ```
-server/src/db.ts       schema: users, albums, photos, people, photo_people
-server/src/index.ts    REST API (/api/...) + static /uploads
+server/src/db.ts       schema + migrations: users, sessions, spaces, albums, photos, people, likes, saves, birthday_wishes
+server/src/index.ts    REST API (/api/...) + membership-checked /uploads and /avatars
 server/src/seed.ts     demo data generator
-client/src/lib/        api client, current-user context
-client/src/components/ Layout, PhotoGrid, Lightbox, UploadZone, Toast, Modal, Avatar
-client/src/pages/      Welcome, Albums, AlbumPage, People, Leaderboard
+client/src/lib/        api client (+ demoApi for the preview), current-user context, themes, birthdays
+client/src/components/ Layout, PhotoGrid, Lightbox, UploadZone, Toast, Modal, Avatar, Birthdays
+client/src/pages/      Welcome, Feed, Albums, AlbumPage, AddPhotos, People, Leaderboard, JoinSpace, SpaceSettings, Account
 ```
 
 ## Notes / next steps
@@ -67,4 +73,5 @@ client/src/pages/      Welcome, Albums, AlbumPage, People, Leaderboard
 - **Before deploying**: serve over HTTPS and add `Secure` to the session cookie, put login and invite-code
   rate limits in a shared store (they're in memory now), and add verification codes for linked emails and phones (needs an email/SMS provider), then password reset.
 - **Schema changes** are migrations in `server/src/db.ts` (`MIGRATIONS` + `SCHEMA_VERSION`) and keep existing data.
+- **Birthday notifications** beyond the app (push/email/SMS) need a deployed server and a provider; birthdays use the viewer's local date, and the server accepts wishes a day either side for time zones.
 - **People** are tagged by hand for now. `photo_people.box` already stores an optional face box so automatic face detection can fill it in.

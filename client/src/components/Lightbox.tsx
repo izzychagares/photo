@@ -56,7 +56,7 @@ export function Lightbox({ photos, index, onIndex, onClose }: {
       <aside className="w-full space-y-6 bg-white p-6 lg:w-80 lg:rounded-l-3xl" onClick={(e) => e.stopPropagation()}>
         {photo.uploaderName && (
           <div className="flex items-center gap-3">
-            <Avatar name={photo.uploaderName} color={photo.uploaderColor!} size={40} />
+            <Avatar name={photo.uploaderName} color={photo.uploaderColor!} src={photo.uploaderAvatar} size={40} />
             <div>
               <div className="text-sm font-bold">{photo.uploaderName}</div>
               <div className="text-xs text-black/50">{new Date(photo.createdAt * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</div>

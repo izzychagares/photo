@@ -4,6 +4,8 @@ import { Check, ChevronDown, Home, Images, KeyRound, Plus, Settings, Trophy, Use
 import logo from '../assets/logo.svg'
 import { useUser } from '../lib/user'
 import { Avatar } from './Avatar'
+import { useBirthdays } from './Birthdays'
+import { isBirthdayToday } from '../lib/birthdays'
 
 const left = [
   { to: '/', label: 'Feed', icon: Home, end: true },
@@ -59,17 +61,25 @@ function SpaceSwitcher() {
   )
 }
 
-function Tab({ to, label, icon: Icon, end }: (typeof left)[number]) {
+function Tab({ to, label, icon: Icon, end, dot }: (typeof left)[number] & { dot?: boolean }) {
   return (
-    <NavLink to={to} end={end}
+    <NavLink to={to} end={end} aria-label={dot ? `${label} (birthday today)` : undefined}
       className={({ isActive }) => `flex flex-1 flex-col items-center gap-1 py-3 text-[11px] font-bold transition ${isActive ? 'text-pink' : 'text-ink/45 hover:text-ink'}`}>
-      {({ isActive }) => (<><Icon className="size-[22px]" strokeWidth={isActive ? 2.5 : 2} /> {label}</>)}
+      {({ isActive }) => (<>
+        <span className="relative">
+          <Icon className="size-[22px]" strokeWidth={isActive ? 2.5 : 2} />
+          {dot && <span className="absolute -right-1 -top-0.5 size-2.5 rounded-full bg-pink ring-2 ring-white" />}
+        </span>
+        {label}
+      </>)}
     </NavLink>
   )
 }
 
 export function Layout() {
   const { user, logout } = useUser()
+  const { data: birthdays } = useBirthdays()
+  const birthdayToWish = !!birthdays?.some((b) => b.id !== user?.id && !b.wishedByMe && isBirthdayToday(b.birthday))
   return (
     <div className="min-h-dvh pb-32">
       <header className="sticky top-0 z-30 bg-paper/70 backdrop-blur-md">
@@ -82,7 +92,7 @@ export function Layout() {
             <div className="flex shrink-0 items-center gap-1 pl-2">
               <Link to="/account" title="Your account" className="flex items-center gap-2 rounded-full p-0.5 transition hover:ring-2 hover:ring-pink/30">
                 <span className="hidden pl-2 text-sm font-semibold sm:inline">{user.name}</span>
-                <Avatar name={user.name} color={user.color} />
+                <Avatar name={user.name} color={user.color} src={user.avatar} />
               </Link>
               <button onClick={logout} title="Log out" className="rounded-full p-2 text-ink/40 hover:bg-white hover:text-ink">
                 <LogOut className="size-4" />
@@ -97,11 +107,11 @@ export function Layout() {
       </main>
 
       {/* Floating tab bar: Feed · Albums · [Add] · People · Leaders */}
-      <nav className="fixed inset-x-3 bottom-[max(12px,env(safe-area-inset-bottom))] z-30 mx-auto flex max-w-md items-center rounded-[28px] bg-white/85 px-2 shadow-[0_10px_40px_-10px_rgba(255,79,154,0.45)] ring-1 ring-pink/10 backdrop-blur-xl">
-        {left.map((t) => <Tab key={t.to} {...t} />)}
+      <nav className="fixed inset-x-3 bottom-[max(12px,env(safe-area-inset-bottom))] z-30 mx-auto flex max-w-md items-center rounded-[28px] bg-white/85 px-2 shadow-[0_10px_40px_-10px_color-mix(in_srgb,var(--color-pink)_45%,transparent)] ring-1 ring-pink/10 backdrop-blur-xl">
+        {left.map((t) => <Tab key={t.to} {...t} dot={t.to === '/' && birthdayToWish} />)}
         <NavLink to="/add" aria-label="Add photos" className="group flex flex-1 justify-center">
           {({ isActive }) => (
-            <span className={`-mt-9 flex size-16 items-center justify-center rounded-full bg-gradient-to-br from-[#ff8fc0] to-pink text-white shadow-lg shadow-pink/40 ring-4 ring-paper transition group-hover:scale-105 group-active:scale-95 ${isActive ? 'scale-105' : ''}`}>
+            <span className={`-mt-9 flex size-16 items-center justify-center rounded-full bg-gradient-to-br from-pink-soft to-pink text-white shadow-lg shadow-pink/40 ring-4 ring-paper transition group-hover:scale-105 group-active:scale-95 ${isActive ? 'scale-105' : ''}`}>
               <Plus className="size-8" strokeWidth={3} />
             </span>
           )}

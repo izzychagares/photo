@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { nanoid } from "nanoid";
-import { db, UPLOAD_DIR } from "./db.ts";
+import { AVATAR_DIR, db, UPLOAD_DIR } from "./db.ts";
 import { hashPassword } from "./auth.ts";
 
 function crc32(buf: Buffer) {
@@ -52,8 +52,9 @@ const palettes = [
 ];
 const sizes = [[800, 600], [600, 800], [800, 800], [900, 600]];
 
-for (const t of ["saves", "likes", "photo_people", "people", "photos", "albums", "space_members", "spaces", "sessions", "users"]) db.exec(`DELETE FROM ${t}`);
-for (const f of fs.readdirSync(UPLOAD_DIR)) fs.rmSync(path.join(UPLOAD_DIR, f));
+for (const t of ["birthday_wishes", "saves", "likes", "photo_people", "people", "photos", "albums", "space_members", "spaces", "sessions", "users"]) db.exec(`DELETE FROM ${t}`);
+for (const dir of [UPLOAD_DIR, AVATAR_DIR])
+  for (const f of fs.readdirSync(dir)) if (f !== "avatars") fs.rmSync(path.join(dir, f));
 
 const PASSWORD = "password123";
 const hash = hashPassword(PASSWORD); // same demo password for everyone
@@ -61,9 +62,15 @@ const users = [["Maya", "#ff5c8a"], ["Leo", "#3d8bff"], ["Priya", "#9b6bff"], ["
   // 555-01xx numbers and example.com addresses are reserved for fiction
   .map(([name, color], i) => ({ id: nanoid(10), name, username: name.toLowerCase(), color,
     email: i % 2 === 0 ? `${name.toLowerCase()}@example.com` : null, phone: i % 2 === 1 ? `+1555555010${i}` : null }));
-for (const u of users)
-  db.prepare("INSERT INTO users (id, username, name, color, password_hash, email, phone) VALUES (?, ?, ?, ?, ?, ?, ?)")
-    .run(u.id, u.username, u.name, u.color, hash, u.email, u.phone);
+// Birthdays relative to today so the demo always has one to celebrate: Priya today, Sam in 5 days, Leo in 19.
+const mmdd = (daysFromNow: number) => {
+  const d = new Date(Date.now() + daysFromNow * 86400_000);
+  return `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+const birthdays = [mmdd(120), mmdd(19), mmdd(0), mmdd(5), null];
+users.forEach((u, i) =>
+  db.prepare("INSERT INTO users (id, username, name, color, password_hash, email, phone, birthday) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(u.id, u.username, u.name, u.color, hash, u.email, u.phone, birthdays[i]));
 
 const spaces = [
   { name: "Sorority Sisters", emoji: "💗", code: "SISTER", members: users, albums: [
@@ -103,6 +110,9 @@ for (const sp of spaces) {
     }
   }
 }
+// Leo already sent Priya birthday wishes in the sorority space
+const sorority = (db.prepare("SELECT id FROM spaces WHERE invite_code = 'SISTER'").get() as any).id;
+db.prepare("INSERT INTO birthday_wishes (space_id, to_user, from_user, year) VALUES (?, ?, ?, ?)").run(sorority, users[2].id, users[1].id, new Date().getUTCFullYear());
 console.log(`Seeded ${users.length} accounts, ${spaces.length} spaces, ${total} photos.`);
 console.log(`Log in as ${users.map((u) => u.username).join(" / ")} with password "${PASSWORD}".`);
 console.log(`Invite codes: ${spaces.map((s) => `${s.name} = ${s.code}`).join(", ")}`);

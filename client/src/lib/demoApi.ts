@@ -5,12 +5,18 @@
  * Logins and invite codes here only gate the UI: anyone with this browser can
  * read its storage. Real access control lives in the server.
  */
-import type { Album, AlbumSummary, Api, Contact, FeedPhoto, LeaderRow, Person, Photo, PersonSummary, Role, SpaceSummary } from './api'
+import { THEMES, type Album, type AlbumSummary, type Api, type Birthday, type Contact, type FeedPhoto, type LeaderRow, type Person, type Photo, type PersonSummary, type Role, type SpaceSummary, type Theme, type User } from './api'
+import { mmddFromDate, normalizeBirthday } from './birthdays'
 import { ApiError } from './errors'
 import { normalizeEmail, normalizePhone } from './contact'
 import { getPreviewUserId, getStoredSpaceId, setPreviewUserId } from './session'
 
-type UserRow = { id: string; username: string; name: string; color: string; pass: string; createdAt: number; email?: string | null; phone?: string | null }
+type UserRow = {
+  id: string; username: string; name: string; color: string; pass: string; createdAt: number
+  email?: string | null; phone?: string | null
+  /** key of the avatar blob in IndexedDB (`avatar:<key>`) */
+  avatar?: string | null; birthday?: string | null; theme?: Theme
+}
 type PhotoRow = { id: string; albumId: string; uploadedBy: string; originalName: string; size: number; createdAt: number }
 type State = {
   users: UserRow[]
@@ -22,6 +28,7 @@ type State = {
   tags: { photoId: string; personId: string }[]
   likes: { userId: string; photoId: string }[]
   saves: { userId: string; photoId: string; at: number }[]
+  wishes: { spaceId: string; toUser: string; fromUser: string; year: number; at: number }[]
 }
 
 const COLORS = ['#ff5c8a', '#ff9447', '#9b6bff', '#22b8a0', '#3d8bff', '#e85ad8', '#f2b705', '#ff6b6b']
@@ -79,6 +86,14 @@ async function urlFor(photoId: string) {
   }
   return urls.get(photoId)!
 }
+// Avatars get object URLs up front (in load) so account rows can be built synchronously.
+const avatarUrls = new Map<string, string>()
+async function cacheAvatar(key: string, blob?: Blob) {
+  blob ??= await kv<Blob>('get', `avatar:${key}`)
+  if (blob && !avatarUrls.has(key)) avatarUrls.set(key, URL.createObjectURL(blob))
+}
+const avatarOf = (u?: UserRow) => (u?.avatar && avatarUrls.get(u.avatar)) || null
+const userBits = (u: UserRow): User => ({ id: u.id, name: u.name, color: u.color, avatar: avatarOf(u) })
 
 // --- demo seed: dreamy gradient "photos" drawn on a canvas
 const palettes = [
@@ -104,8 +119,18 @@ function gradientPhoto(): Promise<Blob> {
   return new Promise((res) => c.toBlob((blob) => res(blob!), 'image/jpeg', 0.85))
 }
 
+// Birthdays relative to today so the demo always has one to celebrate (same as server/src/seed.ts).
+const demoBirthdays: Record<string, number> = { maya: 120, leo: 19, priya: 0, sam: 5 }
+function addDemoBirthdays(s: State) {
+  for (const u of s.users) if (u.username in demoBirthdays && u.birthday === undefined)
+    u.birthday = mmddFromDate(new Date(Date.now() + demoBirthdays[u.username] * 86400_000))
+  const sorority = s.spaces.find((x) => x.inviteCode === 'SISTER'), leo = s.users.find((u) => u.username === 'leo'), priya = s.users.find((u) => u.username === 'priya')
+  if (sorority && leo && priya && roleIn(s, sorority.id, leo.id) && roleIn(s, sorority.id, priya.id))
+    s.wishes.push({ spaceId: sorority.id, toUser: priya.id, fromUser: leo.id, year: new Date().getFullYear(), at: now() })
+}
+
 async function seed(): Promise<State> {
-  const s: State = { users: [], spaces: [], members: [], albums: [], photos: [], people: [], tags: [], likes: [], saves: [] }
+  const s: State = { users: [], spaces: [], members: [], albums: [], photos: [], people: [], tags: [], likes: [], saves: [], wishes: [] }
   const t0 = now() - 20 * 86400
   const pass = await hashPass('password123')
   ;['Maya', 'Leo', 'Priya', 'Sam', 'Jordan'].forEach((name, i) =>
@@ -141,16 +166,17 @@ async function seed(): Promise<State> {
       }
     }
   }
+  addDemoBirthdays(s)
   return s
 }
 
 // --- state
 let state: Promise<State> | null = null
 const load = () => (state ??= kv<State>('get', 'state').then(async (s) => {
-  if (s) return s
-  const fresh = await seed()
-  await kv('put', 'state', fresh)
-  return fresh
+  if (!s) { s = await seed(); await kv('put', 'state', s) }
+  if (!s.wishes) { s.wishes = []; addDemoBirthdays(s); await kv('put', 'state', s) } // preview data from before birthdays
+  await Promise.all(s.users.map((u) => u.avatar && cacheAvatar(u.avatar)))
+  return s
 }))
 async function save() { await kv('put', 'state', await load()) }
 
@@ -184,7 +210,15 @@ function mySpaces(s: State, userId: string): SpaceSummary[] {
     return { id: sp.id, name: sp.name, emoji: sp.emoji, role: m.role, memberCount: s.members.filter((x) => x.spaceId === sp.id).length }
   })
 }
-const account = ({ id, username, name, color, email, phone }: UserRow) => ({ id, username, name, color, email: email ?? null, phone: phone ?? null })
+const account = (u: UserRow) => ({
+  ...userBits(u), username: u.username, email: u.email ?? null, phone: u.phone ?? null,
+  birthday: u.birthday ?? null, theme: u.theme ?? 'butter',
+})
+/** Server-side rule: allow a day either side of the date, for time zones. */
+const birthdayIsNow = (mmdd: string) => [-1, 0, 1].some((d) => {
+  const t = new Date(Date.now() + d * 86400_000)
+  return mmddFromDate(t) === mmdd || (mmdd === '02-29' && t.getMonth() === 1 && t.getDate() === 28)
+})
 function readContact(c: Contact) {
   const rawEmail = c.email?.trim() ?? '', rawPhone = c.phone?.trim() ?? ''
   const email = rawEmail ? normalizeEmail(rawEmail) : null
@@ -207,7 +241,7 @@ async function toPhoto(s: State, p: PhotoRow): Promise<Photo> {
     .sort((a, b) => a.name.localeCompare(b.name)).map(({ id, name }) => ({ id, name, box: null }))
   return {
     id: p.id, albumId: p.albumId, url: await urlFor(p.id), originalName: p.originalName, size: p.size, createdAt: p.createdAt,
-    uploaderId: u?.id ?? null, uploaderName: u?.name ?? null, uploaderColor: u?.color ?? null, people,
+    uploaderId: u?.id ?? null, uploaderName: u?.name ?? null, uploaderColor: u?.color ?? null, uploaderAvatar: avatarOf(u), people,
   }
 }
 const newestFirst = (a: PhotoRow, b: PhotoRow) => b.createdAt - a.createdAt
@@ -226,6 +260,14 @@ async function removePhotos(s: State, ids: Set<string>) {
     urls.delete(pid); blobs.delete(pid)
     await kv('delete', `img:${pid}`)
   }
+}
+
+async function dropAvatar(u: UserRow) {
+  if (!u.avatar) return
+  const url = avatarUrls.get(u.avatar)
+  if (url) URL.revokeObjectURL(url)
+  avatarUrls.delete(u.avatar)
+  await kv('delete', `avatar:${u.avatar}`)
 }
 
 let downloadsCap: Promise<{ save: (r: { filename: string; data: Blob }) => Promise<unknown> } | null> | null = null
@@ -259,6 +301,64 @@ export const demoApi: Api = {
     return meResult(s, u!)
   },
   logout: async () => { setPreviewUserId(null) },
+  updateProfile: async (patch) => {
+    const s = await load(); const u = me(s)
+    const next = { name: u.name, birthday: u.birthday ?? null, theme: u.theme ?? 'butter' }
+    if ('name' in patch) {
+      next.name = String(patch.name ?? '').trim().slice(0, 40)
+      if (!next.name) fail(400, 'What should we call you?')
+    }
+    if ('birthday' in patch) {
+      next.birthday = patch.birthday ? normalizeBirthday(patch.birthday) : null
+      if (patch.birthday && !next.birthday) fail(400, "That birthday isn't a real date")
+    }
+    if ('theme' in patch) {
+      if (!THEMES.includes(patch.theme!)) fail(400, 'Unknown theme')
+      next.theme = patch.theme!
+    }
+    Object.assign(u, next); await save()
+    return meResult(s, u)
+  },
+  uploadAvatar: async (image) => {
+    const s = await load(); const u = me(s)
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(image.type) || image.size > 2 * 1024 * 1024)
+      fail(400, 'Pick a JPG, PNG or WebP image under 2 MB')
+    const key = id(16)
+    await kv('put', `avatar:${key}`, image)
+    await cacheAvatar(key, image)
+    await dropAvatar(u)
+    u.avatar = key; await save()
+    return meResult(s, u)
+  },
+  removeAvatar: async () => {
+    const s = await load(); const u = me(s)
+    await dropAvatar(u); u.avatar = null; await save()
+    return meResult(s, u)
+  },
+  birthdays: async () => {
+    const s = await load(); const { u: viewer, spaceId } = currentSpace(s)
+    const year = new Date().getFullYear()
+    return s.members.filter((m) => m.spaceId === spaceId)
+      .map((m) => s.users.find((x) => x.id === m.userId)!)
+      .filter((x) => x.birthday)
+      .sort((a, b) => a.birthday!.localeCompare(b.birthday!))
+      .map((x): Birthday => {
+        const wishers = s.wishes.filter((w) => w.spaceId === spaceId && w.toUser === x.id && w.year === year)
+          .sort((a, b) => a.at - b.at).map((w) => userBits(s.users.find((y) => y.id === w.fromUser)!))
+        return { ...userBits(x), birthday: x.birthday!, wishers, wishedByMe: wishers.some((w) => w.id === viewer.id) }
+      })
+  },
+  wishBirthday: async (userId) => {
+    const s = await load(); const { u, spaceId } = currentSpace(s)
+    if (userId === u.id) fail(400, "You can't wish yourself happy birthday (but happy birthday!)")
+    const target = roleIn(s, spaceId, userId) && s.users.find((x) => x.id === userId)
+    if (!target || !target.birthday) fail(404, 'Member not found')
+    if (!birthdayIsNow((target as UserRow).birthday!)) fail(400, "It's not their birthday yet")
+    const year = new Date().getFullYear()
+    if (!s.wishes.some((w) => w.spaceId === spaceId && w.toUser === userId && w.fromUser === u.id && w.year === year)) {
+      s.wishes.push({ spaceId, toUser: userId, fromUser: u.id, year, at: now() }); await save()
+    }
+  },
   updateContact: async (password, contact) => {
     const s = await load(); const u = me(s)
     if (!(await checkPass(password, u.pass))) fail(401, "That password isn't right")
@@ -287,7 +387,10 @@ export const demoApi: Api = {
     const s = await load(); const u = me(s)
     const role = roleIn(s, spaceId, u.id) ?? fail(404, 'Space not found')
     const sp = s.spaces.find((x) => x.id === spaceId)!
-    const members = s.members.filter((m) => m.spaceId === spaceId).map((m) => ({ ...account(s.users.find((x) => x.id === m.userId)!), role: m.role }))
+    const members = s.members.filter((m) => m.spaceId === spaceId).map((m) => {
+      const x = s.users.find((y) => y.id === m.userId)!
+      return { ...userBits(x), username: x.username, role: m.role }
+    })
       .sort((a, b) => (a.role === 'owner' ? -1 : 0) - (b.role === 'owner' ? -1 : 0) || a.name.localeCompare(b.name))
     return { id: sp.id, name: sp.name, emoji: sp.emoji, role, inviteCode: role === 'owner' ? sp.inviteCode : null, members }
   },
@@ -385,7 +488,7 @@ export const demoApi: Api = {
       const u = s.users.find((x) => x.id === m.userId)!
       const mine = photos.filter((p) => p.uploadedBy === u.id)
       return {
-        id: u.id, name: u.name, color: u.color, photoCount: mine.length,
+        ...userBits(u), photoCount: mine.length,
         thisWeek: mine.filter((p) => p.createdAt >= weekAgo).length, albumCount: new Set(mine.map((p) => p.albumId)).size,
       }
     }).sort((a, b) => b.photoCount - a.photoCount)

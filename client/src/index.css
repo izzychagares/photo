@@ -8,10 +8,18 @@
   --color-sun: #ffe27a;      /* butter yellow accent */
   --color-blush: #ffdbe9;    /* light pink */
   --color-pink: #ff4f9a;     /* bubblegum: primary actions, likes */
+  --color-pink-soft: #ff8fc0; /* lighter accent for gradients */
   --color-coral: #ff6b6b;    /* destructive */
   --animate-pop: pop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
   --animate-fade-up: fade-up 0.4s ease-out both;
   --animate-heart: heart 0.9s ease-out both;
+  --animate-confetti: confetti 1.3s cubic-bezier(0.2, 0.7, 0.4, 1) both;
+  --animate-wiggle: wiggle 2.4s ease-in-out infinite;
+  @keyframes confetti {
+    0% { transform: translate(0, 0) rotate(0) scale(0.4); opacity: 0 } 15% { opacity: 1 }
+    100% { transform: translate(var(--dx), var(--dy)) rotate(var(--rot)) scale(1); opacity: 0 }
+  }
+  @keyframes wiggle { 0%, 80%, 100% { transform: rotate(0) } 85% { transform: rotate(-12deg) } 90% { transform: rotate(10deg) } 95% { transform: rotate(-6deg) } }
   @keyframes pop { from { transform: scale(0.85); opacity: 0 } to { transform: scale(1); opacity: 1 } }
   @keyframes fade-up { from { transform: translateY(8px); opacity: 0 } to { transform: none; opacity: 1 } }
   @keyframes heart {
@@ -30,6 +38,29 @@ body {
   min-height: 100dvh;
 }
 button { cursor: pointer; }
+
+/* Themes: each one re-points the colour tokens above. The picker lives in
+   pages/Account.tsx (labels in lib/themes.ts) and the choice is saved on the account. */
+:root[data-theme="lilac"] {
+  --color-ink: #2b2048; --color-paper: #fbf8ff; --color-butter: #ece4ff; --color-sun: #c9b6ff;
+  --color-blush: #ffe0f4; --color-pink: #8b5cf6; --color-pink-soft: #c4a8ff;
+}
+:root[data-theme="matcha"] {
+  --color-ink: #1f3324; --color-paper: #f8fbf2; --color-butter: #eaf5d3; --color-sun: #c9e69a;
+  --color-blush: #ddf0e2; --color-pink: #2f8a4e; --color-pink-soft: #7cc48f;
+}
+:root[data-theme="peach"] {
+  --color-ink: #3d2218; --color-paper: #fff8f3; --color-butter: #ffe9d6; --color-sun: #ffc999;
+  --color-blush: #ffe0e0; --color-pink: #f2622e; --color-pink-soft: #ffa77a;
+}
+:root[data-theme="ocean"] {
+  --color-ink: #142b40; --color-paper: #f5fbff; --color-butter: #dcf2ff; --color-sun: #a8dcff;
+  --color-blush: #e3e8ff; --color-pink: #1877d2; --color-pink-soft: #6fb6f2;
+}
+:root[data-theme="cherry"] {
+  --color-ink: #3a0f1e; --color-paper: #fff7f8; --color-butter: #ffe3e8; --color-sun: #ffb3c1;
+  --color-blush: #ffd6de; --color-pink: #d61f4b; --color-pink-soft: #f07390;
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }

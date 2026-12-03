@@ -45,7 +45,7 @@ export function JoinSpace({ standalone = false }: { standalone?: boolean }) {
         )}
         {!standalone && <h1 className="mb-6 text-3xl font-extrabold tracking-tight sm:text-4xl">Join a space</h1>}
 
-        <form className="rounded-[28px] bg-white/85 p-5 shadow-[0_10px_40px_-12px_rgba(255,79,154,0.35)] ring-1 ring-pink/10"
+        <form className="rounded-[28px] bg-white/85 p-5 shadow-[0_10px_40px_-12px_color-mix(in_srgb,var(--color-pink)_35%,transparent)] ring-1 ring-pink/10"
           onSubmit={(e) => { e.preventDefault(); if (code.trim()) join.mutate() }}>
           <label htmlFor="invite-code" className="mb-2 flex items-center gap-2 text-sm font-extrabold"><KeyRound className="size-4 text-pink" /> Invite code</label>
           <input id="invite-code" value={code} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12))}

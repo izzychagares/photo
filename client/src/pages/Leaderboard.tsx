@@ -16,7 +16,7 @@ function Podium({ rows }: { rows: LeaderRow[] }) {
         return (
           <div key={r.id} className="animate-fade-up flex w-24 flex-col items-center sm:w-32" style={{ animationDelay: `${(2 - rank) * 120}ms` }}>
             <span className="mb-1 text-3xl">{medals[rank]}</span>
-            <Avatar name={r.name} color={r.color} size={rank === 0 ? 64 : 52} />
+            <Avatar name={r.name} color={r.color} src={r.avatar} size={rank === 0 ? 64 : 52} />
             <div className="mt-2 truncate text-sm font-bold">{r.name}</div>
             <div className="text-xs text-black/50">{r.photoCount} photos</div>
             <div className={`mt-3 w-full rounded-t-2xl ${podiumHeight[rank]}`} style={{ background: `${r.color}33` }} />
@@ -47,7 +47,7 @@ export function Leaderboard() {
           <li key={r.id} className={`animate-fade-up flex items-center gap-4 rounded-2xl p-3 ${r.id === user?.id ? 'bg-butter ring-2 ring-sun' : 'bg-white/80 ring-1 ring-black/5'}`}
             style={{ animationDelay: `${300 + i * 40}ms` }}>
             <span className="w-6 text-center font-extrabold text-black/40">{i + 1}</span>
-            <Avatar name={r.name} color={r.color} size={36} />
+            <Avatar name={r.name} color={r.color} src={r.avatar} size={36} />
             <div className="min-w-0 flex-1">
               <div className="flex items-baseline justify-between gap-2">
                 <span className="truncate font-bold">{r.name}</span>

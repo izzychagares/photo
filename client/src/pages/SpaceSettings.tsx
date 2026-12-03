@@ -12,7 +12,7 @@ function MemberRow({ m, canRemove, onRemove }: { m: Member; canRemove: boolean; 
   const confirm = useConfirmTap(onRemove)
   return (
     <li className="flex items-center gap-3 rounded-2xl bg-white/80 p-3 ring-1 ring-black/5">
-      <Avatar name={m.name} color={m.color} size={36} />
+      <Avatar name={m.name} color={m.color} src={m.avatar} size={36} />
       <div className="min-w-0 flex-1 leading-tight">
         <div className="flex items-center gap-1.5 truncate font-bold">{m.name}{m.role === 'owner' && <Crown className="size-3.5 text-[#e0a800]" />}</div>
         <div className="truncate text-xs text-ink/50">@{m.username}</div>

@@ -5,13 +5,16 @@ import { ArrowLeft } from 'lucide-react'
 import { api } from '../lib/api'
 import { PhotoGrid } from '../components/PhotoGrid'
 import { Lightbox } from '../components/Lightbox'
+import { UpcomingBirthdays } from '../components/Birthdays'
 
 export function People() {
   const { data: people = [] } = useQuery({ queryKey: ['people'], queryFn: api.people })
   return (
     <>
-      <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">People</h1>
-      <p className="mt-1 mb-8 text-black/50">Tag friends in photos to find every shot they're in.</p>
+      <h1 className="mb-6 text-3xl font-extrabold tracking-tight sm:text-4xl">People</h1>
+      <UpcomingBirthdays />
+      <h2 className="text-lg font-extrabold">Tagged in photos</h2>
+      <p className="mt-0.5 mb-6 text-sm text-ink/55">Tag friends in photos to find every shot they're in.</p>
       <div className="grid grid-cols-3 gap-6 sm:grid-cols-4 lg:grid-cols-6">
         {people.map((p, i) => (
           <Link key={p.id} to={`/people/${p.id}`} className="group animate-fade-up text-center" style={{ animationDelay: `${i * 40}ms` }}>

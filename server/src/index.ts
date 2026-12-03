@@ -3,8 +3,8 @@ import multer from "multer";
 import path from "node:path";
 import fs from "node:fs";
 import { nanoid } from "nanoid";
-import { db, UPLOAD_DIR } from "./db.ts";
-import { hashPassword, newInviteCode, newToken, normalizeEmail, normalizePhone, verifyPassword } from "./auth.ts";
+import { AVATAR_DIR, db, UPLOAD_DIR } from "./db.ts";
+import { THEMES, hashPassword, newInviteCode, newToken, normalizeBirthday, normalizeEmail, normalizePhone, verifyPassword } from "./auth.ts";
 
 const app = express();
 app.use(express.json());
@@ -23,7 +23,12 @@ const upload = multer({
 });
 
 // --- helpers --------------------------------------------------------------
-type User = { id: string; username: string; name: string; color: string; email: string | null; phone: string | null };
+type User = {
+  id: string; username: string; name: string; color: string; email: string | null; phone: string | null
+  avatar: string | null; birthday: string | null; theme: string
+};
+/** Columns for the signed-in user's own account (avatar as a URL). */
+const ACCOUNT_COLS = "u.id, u.username, u.name, u.color, u.email, u.phone, '/avatars/' || u.avatar AS avatar, u.birthday, u.theme";
 const fail = (res: Response, status: number, error: string) => res.status(status).json({ error });
 const param = (req: Request, key: string) => String(req.params[key]);
 
@@ -52,7 +57,7 @@ function tooMany(key: string, max = 10, windowMs = 10 * 60_000) {
 function requireUser(req: Request, res: Response, next: NextFunction) {
   const token = cookie(req, "sid");
   const user = token && (db.prepare(`
-    SELECT u.id, u.username, u.name, u.color, u.email, u.phone FROM sessions s JOIN users u ON u.id = s.user_id
+    SELECT ${ACCOUNT_COLS} FROM sessions s JOIN users u ON u.id = s.user_id
     WHERE s.token = ? AND s.created_at > unixepoch() - ?`).get(token, SESSION_DAYS * 86400) as User | undefined);
   if (!user) return fail(res, 401, "Please log in");
   res.locals.user = user;
@@ -90,7 +95,7 @@ const canPerson = requireAccess(personSpace, "Person");
 const photoRow = `
   p.id, p.album_id AS albumId, p.original_name AS originalName, p.size, p.created_at AS createdAt,
   '/uploads/' || p.filename AS url,
-  u.id AS uploaderId, u.name AS uploaderName, u.color AS uploaderColor`;
+  u.id AS uploaderId, u.name AS uploaderName, u.color AS uploaderColor, '/avatars/' || u.avatar AS uploaderAvatar`;
 function withPeople<T extends { id: string }>(photos: T[]) {
   const q = db.prepare(`SELECT pe.id, pe.name, pp.box FROM photo_people pp
                         JOIN people pe ON pe.id = pp.person_id WHERE pp.photo_id = ? ORDER BY pe.name`);
@@ -137,7 +142,8 @@ app.post("/api/auth/signup", (req, res) => {
   const taken = contactTaken(contact.email, contact.phone);
   if (taken) return fail(res, 409, taken);
   const count = (db.prepare("SELECT COUNT(*) c FROM users").get() as any).c;
-  const user = { id: nanoid(10), username, name, color: COLORS[count % COLORS.length], email: contact.email, phone: contact.phone };
+  const user: User = { id: nanoid(10), username, name, color: COLORS[count % COLORS.length], email: contact.email, phone: contact.phone,
+    avatar: null, birthday: null, theme: "butter" };
   db.prepare("INSERT INTO users (id, username, name, color, password_hash, email, phone) VALUES (?, ?, ?, ?, ?, ?, ?)")
     .run(user.id, username, name, user.color, hashPassword(password), contact.email, contact.phone);
   startSession(res, user.id);
@@ -146,7 +152,7 @@ app.post("/api/auth/signup", (req, res) => {
 app.post("/api/auth/login", (req, res) => {
   const login = String(req.body?.login ?? "").trim().toLowerCase();
   if (tooMany(`login:${req.ip}:${login}`)) return fail(res, 429, "Too many tries. Wait a few minutes.");
-  const row = db.prepare("SELECT id, username, name, color, email, phone, password_hash FROM users WHERE username = ? OR email = ? OR phone = ?")
+  const row = db.prepare(`SELECT ${ACCOUNT_COLS}, u.password_hash FROM users u WHERE u.username = ? OR u.email = ? OR u.phone = ?`)
     .get(login, normalizeEmail(login), normalizePhone(login)) as any;
   if (!row || !verifyPassword(String(req.body?.password ?? ""), row.password_hash)) return fail(res, 401, "Wrong login or password");
   startSession(res, row.id);
@@ -171,6 +177,52 @@ app.put("/api/me/contact", requireUser, (req, res) => {
   db.prepare("UPDATE users SET email = ?, phone = ? WHERE id = ?").run(contact.email, contact.phone, me(res).id);
   res.json({ user: { ...me(res), ...contact }, spaces: mySpaces(me(res).id) });
 });
+/** Profile and preferences: display name, birthday ("MM-DD" or null to clear) and theme. */
+app.patch("/api/me", requireUser, (req, res) => {
+  const body = req.body ?? {};
+  const u = { ...me(res) };
+  if ("name" in body) {
+    const name = String(body.name ?? "").trim().slice(0, 40);
+    if (!name) return fail(res, 400, "What should we call you?");
+    u.name = name;
+  }
+  if ("birthday" in body) {
+    const birthday = body.birthday === null || body.birthday === "" ? null : normalizeBirthday(body.birthday);
+    if (body.birthday && !birthday) return fail(res, 400, "That birthday isn't a real date");
+    u.birthday = birthday;
+  }
+  if ("theme" in body) {
+    if (!THEMES.includes(body.theme)) return fail(res, 400, "Unknown theme");
+    u.theme = body.theme;
+  }
+  db.prepare("UPDATE users SET name = ?, birthday = ?, theme = ? WHERE id = ?").run(u.name, u.birthday, u.theme, u.id);
+  res.json({ user: u, spaces: mySpaces(u.id) });
+});
+
+const avatarUpload = multer({
+  storage: multer.diskStorage({
+    destination: AVATAR_DIR,
+    filename: (_req, file, cb) => cb(null, nanoid(16) + (file.mimetype === "image/png" ? ".png" : file.mimetype === "image/webp" ? ".webp" : ".jpg")),
+  }),
+  limits: { fileSize: 2 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => cb(null, ["image/jpeg", "image/png", "image/webp"].includes(file.mimetype)),
+});
+function setAvatar(userId: string, file: string | null) {
+  const old = (db.prepare("SELECT avatar FROM users WHERE id = ?").get(userId) as any)?.avatar;
+  db.prepare("UPDATE users SET avatar = ? WHERE id = ?").run(file, userId);
+  if (old) fs.rm(path.join(AVATAR_DIR, path.basename(old)), { force: true }, () => {});
+}
+app.post("/api/me/avatar", requireUser, avatarUpload.single("avatar"), (req, res) => {
+  if (!req.file) return fail(res, 400, "Pick a JPG, PNG or WebP image under 2 MB");
+  setAvatar(me(res).id, req.file.filename);
+  const user = { ...me(res), avatar: `/avatars/${req.file.filename}` };
+  res.json({ user, spaces: mySpaces(user.id) });
+});
+app.delete("/api/me/avatar", requireUser, (_req, res) => {
+  setAvatar(me(res).id, null);
+  res.json({ user: { ...me(res), avatar: null }, spaces: mySpaces(me(res).id) });
+});
+
 app.get("/api/me", requireUser, (_req, res) => res.json({ user: me(res), spaces: mySpaces(me(res).id) }));
 
 // --- spaces ---------------------------------------------------------------
@@ -195,7 +247,7 @@ app.get("/api/spaces/:id", requireUser, (req, res) => {
   const role = roleIn(param(req, "id"), me(res).id);
   if (!role) return fail(res, 404, "Space not found");
   const space = db.prepare("SELECT id, name, emoji, invite_code AS inviteCode FROM spaces WHERE id = ?").get(param(req, "id")) as any;
-  const members = db.prepare(`SELECT u.id, u.name, u.username, u.color, m.role FROM space_members m JOIN users u ON u.id = m.user_id
+  const members = db.prepare(`SELECT u.id, u.name, u.username, u.color, '/avatars/' || u.avatar AS avatar, m.role FROM space_members m JOIN users u ON u.id = m.user_id
                               WHERE m.space_id = ? ORDER BY m.role = 'owner' DESC, u.name`).all(space.id);
   res.json({ ...space, inviteCode: role === "owner" ? space.inviteCode : null, role, members });
 });
@@ -223,6 +275,51 @@ app.get("/uploads/:file", requireUser, (req, res) => {
   if (!row || !roleIn(row.space_id, me(res).id)) return res.status(404).end();
   res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
   res.sendFile(path.join(UPLOAD_DIR, path.basename(param(req, "file"))));
+});
+
+// --- profile pictures: visible to you and to people who share a space with you
+app.get("/avatars/:file", requireUser, (req, res) => {
+  const owner = db.prepare("SELECT id FROM users WHERE avatar = ?").get(param(req, "file")) as any;
+  const allowed = owner && (owner.id === me(res).id || db.prepare(`
+    SELECT 1 FROM space_members a JOIN space_members b ON b.space_id = a.space_id
+    WHERE a.user_id = ? AND b.user_id = ?`).get(me(res).id, owner.id));
+  if (!allowed) return res.status(404).end();
+  res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
+  res.sendFile(path.join(AVATAR_DIR, path.basename(param(req, "file"))));
+});
+
+// --- birthdays: members of the current space who added one ----------------
+const thisYear = () => new Date().getUTCFullYear();
+/** Server-side "is it their birthday", allowing a day either side for time zones. */
+function birthdayIsNow(mmdd: string) {
+  return [-1, 0, 1].some((d) => {
+    const t = new Date(Date.now() + d * 86400_000);
+    return `${String(t.getUTCMonth() + 1).padStart(2, "0")}-${String(t.getUTCDate()).padStart(2, "0")}` === mmdd ||
+      (mmdd === "02-29" && t.getUTCMonth() === 1 && t.getUTCDate() === 28); // Feb 29 birthdays on Feb 28 in other years
+  });
+}
+app.get("/api/birthdays", requireUser, requireSpace, (_req, res) => {
+  const spaceId = res.locals.spaceId, year = thisYear();
+  const rows = db.prepare(`
+    SELECT u.id, u.name, u.color, '/avatars/' || u.avatar AS avatar, u.birthday
+    FROM space_members m JOIN users u ON u.id = m.user_id
+    WHERE m.space_id = ? AND u.birthday IS NOT NULL ORDER BY u.birthday`).all(spaceId) as any[];
+  const wishers = db.prepare(`
+    SELECT u.id, u.name, u.color, '/avatars/' || u.avatar AS avatar FROM birthday_wishes w JOIN users u ON u.id = w.from_user
+    WHERE w.space_id = ? AND w.to_user = ? AND w.year = ? ORDER BY w.created_at`);
+  res.json(rows.map((r) => {
+    const from = wishers.all(spaceId, r.id, year) as any[];
+    return { ...r, wishers: from, wishedByMe: from.some((w) => w.id === me(res).id) };
+  }));
+});
+app.post("/api/birthdays/:id/wish", requireUser, requireSpace, (req, res) => {
+  const spaceId = res.locals.spaceId, target = param(req, "id");
+  if (target === me(res).id) return fail(res, 400, "You can't wish yourself happy birthday (but happy birthday!)");
+  const row = roleIn(spaceId, target) && (db.prepare("SELECT birthday FROM users WHERE id = ?").get(target) as any);
+  if (!row?.birthday) return fail(res, 404, "Member not found");
+  if (!birthdayIsNow(row.birthday)) return fail(res, 400, "It's not their birthday yet");
+  db.prepare("INSERT OR IGNORE INTO birthday_wishes (space_id, to_user, from_user, year) VALUES (?, ?, ?, ?)").run(spaceId, target, me(res).id, thisYear());
+  res.status(204).end();
 });
 
 // --- albums ---------------------------------------------------------------
@@ -337,7 +434,7 @@ for (const [route, table] of [["like", "likes"], ["save", "saves"]] as const) {
 // --- leaderboard: members of the space, counting photos in this space -------
 app.get("/api/leaderboard", requireUser, requireSpace, (_req, res) => {
   res.json(db.prepare(`
-    SELECT u.id, u.name, u.color,
+    SELECT u.id, u.name, u.color, '/avatars/' || u.avatar AS avatar,
            COUNT(p.id) AS photoCount,
            COUNT(CASE WHEN p.created_at >= unixepoch() - 7*86400 THEN 1 END) AS thisWeek,
            COUNT(DISTINCT p.album_id) AS albumCount

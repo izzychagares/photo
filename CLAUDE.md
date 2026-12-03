@@ -11,6 +11,8 @@ React + Vite client (`client/`) and Express + `node:sqlite` API (`server/`). See
 
 ## Conventions
 - Vibe: inviting, Gen Z, light yellows and pinks. Tailwind v4 tokens in `client/src/index.css`: `ink` (plum text), `paper` (cream), `butter`/`sun` (yellows), `blush` (light pink), `pink` (primary actions, likes), `coral` (destructive). Rounded-full pink buttons, ~28px-radius cards, playful toasts (`lib/cheers.ts`).
+- Themes: per-account `users.theme` (`THEMES` in `server/src/auth.ts` and `client/src/lib/api.ts`). Each theme is a `:root[data-theme=…]` block in `index.css` re-pointing the colour tokens; `UserProvider` sets the attribute. Use tokens or `color-mix(in_srgb,var(--color-pink)_N%,transparent)` instead of hard-coded hex/rgba so every theme works. Picker labels/swatches in `lib/themes.ts`.
+- Profile: `users.avatar` (file in `server/data/uploads/avatars/`, served at `/avatars/:file` to yourself and people sharing a space; client resizes via `lib/image.ts`), `users.birthday` "MM-DD". Pass `src={…avatar}` to `<Avatar>`. Birthday wishes: `birthday_wishes` per space/year; UI in `components/Birthdays.tsx`.
 - Logo: camera with a heart lens, `client/src/assets/logo.svg` (also `public/favicon.svg`).
 - Navigation: floating bottom tab bar in `Layout.tsx`: Feed `/`, Albums `/albums`, Add `/add` (big centre button), People `/people`, Leaders `/leaderboard`.
 - Data fetching via TanStack Query; API calls live in `client/src/lib/api.ts`. Auth/space state: `useUser()` from `lib/user.tsx` (`user`, `spaces`, `space`, `switchSpace`, `setMe`, `logout`).

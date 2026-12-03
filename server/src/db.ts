@@ -4,17 +4,29 @@ import path from "node:path";
 
 export const DATA_DIR = path.resolve(import.meta.dirname, "../data");
 export const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
-fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+export const AVATAR_DIR = path.join(UPLOAD_DIR, "avatars");
+fs.mkdirSync(AVATAR_DIR, { recursive: true });
 
 export const db = new DatabaseSync(path.join(DATA_DIR, "myphoto.db"));
 
 // Schema versions. Before v2 there were no accounts or spaces, so older local
 // databases are wiped (run `npm run seed` afterwards). From v2 on, upgrades are
 // migrations that keep data; add new ones to MIGRATIONS and bump SCHEMA_VERSION.
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 const MIGRATIONS: Record<number, string> = {
   3: `ALTER TABLE users ADD COLUMN email TEXT;
       ALTER TABLE users ADD COLUMN phone TEXT;`,
+  4: `ALTER TABLE users ADD COLUMN avatar TEXT;
+      ALTER TABLE users ADD COLUMN birthday TEXT;
+      ALTER TABLE users ADD COLUMN theme TEXT NOT NULL DEFAULT 'butter';
+      CREATE TABLE birthday_wishes (
+        space_id   TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+        to_user    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        from_user  TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        year       INTEGER NOT NULL,
+        created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+        PRIMARY KEY (space_id, to_user, from_user, year)
+      );`,
 };
 let current = (db.prepare("PRAGMA user_version").get() as any).user_version as number;
 const hasUsers = !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'users'").get();
@@ -22,7 +34,7 @@ if (hasUsers && current < 2) {
   db.exec("PRAGMA foreign_keys = OFF");
   for (const t of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as any[])
     db.exec(`DROP TABLE IF EXISTS "${t.name}"`);
-  for (const f of fs.readdirSync(UPLOAD_DIR)) fs.rmSync(path.join(UPLOAD_DIR, f), { force: true });
+  for (const f of fs.readdirSync(UPLOAD_DIR)) if (f !== "avatars") fs.rmSync(path.join(UPLOAD_DIR, f), { force: true });
   current = 0;
 }
 if (!hasUsers || current === 0) current = SCHEMA_VERSION; // fresh database: CREATE TABLE below is already current
@@ -41,6 +53,9 @@ db.exec(`
     password_hash TEXT NOT NULL,                 -- scrypt "salt:hash"
     email         TEXT,                          -- lowercase; an account needs an email or a phone
     phone         TEXT,                          -- E.164, e.g. +15555550100
+    avatar        TEXT,                          -- file name in uploads/avatars
+    birthday      TEXT,                          -- "MM-DD" (no year, on purpose)
+    theme         TEXT NOT NULL DEFAULT 'butter',
     created_at    INTEGER NOT NULL DEFAULT (unixepoch())
   );
 
@@ -110,6 +125,16 @@ db.exec(`
     person_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
     box       TEXT,
     PRIMARY KEY (photo_id, person_id)
+  );
+
+  -- "Happy birthday!" from one member to another, once per space per year
+  CREATE TABLE IF NOT EXISTS birthday_wishes (
+    space_id   TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+    to_user    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    from_user  TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    year       INTEGER NOT NULL,
+    created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+    PRIMARY KEY (space_id, to_user, from_user, year)
   );
 
   CREATE TABLE IF NOT EXISTS likes (

@@ -96,7 +96,7 @@ export function AddPhotos() {
             <Images className="size-8" /> Camera roll
           </button>
           <button onClick={() => cameraInput.current?.click()}
-            className="flex flex-col items-center gap-2 rounded-[24px] bg-gradient-to-br from-blush to-[#ffb8d6] px-4 py-6 font-extrabold shadow-sm transition hover:-translate-y-0.5 active:scale-95">
+            className="flex flex-col items-center gap-2 rounded-[24px] bg-gradient-to-br from-blush to-pink-soft/60 px-4 py-6 font-extrabold shadow-sm transition hover:-translate-y-0.5 active:scale-95">
             <Camera className="size-8" /> Take a photo
           </button>
         </div>
