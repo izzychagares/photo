@@ -5,11 +5,14 @@ import { Camera, Check, Images, Loader2, Plus, X } from 'lucide-react'
 import { api } from '../lib/api'
 import { useToast } from '../components/Toast'
 import { cheer } from '../lib/cheers'
+import { useUser } from '../lib/user'
 
 type Picked = { file: File; url: string }
 
 export function AddPhotos() {
-  const { data: albums = [] } = useQuery({ queryKey: ['albums'], queryFn: api.albums })
+  const { data: all = [] } = useQuery({ queryKey: ['albums'], queryFn: api.albums })
+  const albums = all.filter((a) => !a.locked || a.role === 'host') // locked albums only take the host's photos
+  const { space } = useUser()
   const [albumId, setAlbumId] = useState<string | null>(null)
   const [picked, setPicked] = useState<Picked[]>([])
   const [newName, setNewName] = useState<string | null>(null)
@@ -70,7 +73,7 @@ export function AddPhotos() {
               </button>
             )
           })}
-          {newName === null ? (
+          {space?.role === 'guest' ? null : newName === null ? (
             <button onClick={() => setNewName('')}
               className="flex shrink-0 items-center gap-1 rounded-full border-2 border-dashed border-pink/40 px-4 py-2 text-sm font-bold text-pink hover:border-pink">
               <Plus className="size-4" /> New album

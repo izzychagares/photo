@@ -17,9 +17,10 @@ export function verifyPassword(password: string, stored: string) {
 export const newToken = () => crypto.randomBytes(32).toString("base64url");
 
 /** Invite codes: 6 characters, no look-alikes (0/O, 1/I/L). */
-export function newInviteCode() {
+/** Space codes are 6 characters; album and group links use 8. No look-alike characters. */
+export function newInviteCode(length = 6) {
   const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-  return Array.from(crypto.randomBytes(6), (b) => alphabet[b % alphabet.length]).join("");
+  return Array.from(crypto.randomBytes(length), (b) => alphabet[b % alphabet.length]).join("");
 }
 
 export const THEMES = ["butter", "lilac", "matcha", "peach", "ocean", "cherry"] as const;

@@ -1,15 +1,21 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight, Download, Plus, Trash2, X } from 'lucide-react'
-import { api, type Photo } from '../lib/api'
+import { ChevronLeft, ChevronRight, Download, Eye, EyeOff, MessageCircle, Plus, Trash2, X } from 'lucide-react'
+import { api, type AlbumRole, type Photo } from '../lib/api'
+import { useUser } from '../lib/user'
 import { useConfirmTap } from '../lib/useConfirmTap'
 import { Avatar } from './Avatar'
 import { useToast } from './Toast'
 
-export function Lightbox({ photos, index, onIndex, onClose }: {
+/** `role` is the viewer's role in the photo's album, when known (album page): hosts get moderation tools. */
+export function Lightbox({ photos, index, onIndex, onClose, role, onChat }: {
   photos: Photo[]; index: number; onIndex: (i: number) => void; onClose: () => void
+  role?: AlbumRole; onChat?: (photo: Photo) => void
 }) {
   const photo = photos[index]
+  const { user } = useUser()
+  const isHost = role === 'host'
+  const canDelete = isHost || photo?.uploaderId === user?.id
   const qc = useQueryClient()
   const toast = useToast()
   const [tagName, setTagName] = useState('')
@@ -25,6 +31,10 @@ export function Lightbox({ photos, index, onIndex, onClose }: {
     onSuccess: () => { onClose(); refresh(); toast('Photo deleted') },
   })
   const confirmDelete = useConfirmTap(() => del.mutate())
+  const moderate = useMutation({
+    mutationFn: (hidden: boolean) => api.hidePhoto(photo.id, hidden),
+    onSuccess: (_r, hidden) => { refresh(); toast(hidden ? 'Hidden from everyone but you and the uploader' : 'Visible again', hidden ? '🙈' : '👀') },
+  })
   const download = useMutation({
     mutationFn: () => api.download(photo),
     onError: (e) => toast(e.message, '⚠️'),
@@ -64,6 +74,10 @@ export function Lightbox({ photos, index, onIndex, onClose }: {
           </div>
         )}
 
+        {photo.hidden && (
+          <p className="flex items-center gap-1.5 rounded-2xl bg-butter/70 p-3 text-sm font-semibold"><EyeOff className="size-4 text-pink" /> Hidden by the host</p>
+        )}
+
         <div>
           <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-black/40">In this photo</h3>
           <div className="flex flex-wrap gap-2">
@@ -87,10 +101,20 @@ export function Lightbox({ photos, index, onIndex, onClose }: {
             className="flex flex-1 items-center justify-center gap-2 rounded-full bg-pink px-4 py-3 text-sm font-bold text-white shadow-lg shadow-pink/30 transition hover:scale-[1.02] active:scale-95 disabled:opacity-60">
             <Download className="size-4" /> Download
           </button>
-          <button onClick={confirmDelete.onClick} title="Delete"
+          {onChat && (
+            <button onClick={() => onChat(photo)} title="Chat about this photo" aria-label="Chat about this photo"
+              className="rounded-full border border-black/10 p-3 text-ink/60 transition hover:border-pink hover:text-pink"><MessageCircle className="size-4" /></button>
+          )}
+          {isHost && (
+            <button onClick={() => moderate.mutate(!photo.hidden)} title={photo.hidden ? 'Unhide' : 'Hide'}
+              className="flex items-center gap-1 rounded-full border border-black/10 p-3 text-sm font-bold text-ink/60 transition hover:border-pink hover:text-pink">
+              {photo.hidden ? <Eye className="size-4" /> : <EyeOff className="size-4" />}<span className="sr-only">{photo.hidden ? 'Unhide' : 'Hide'}</span>
+            </button>
+          )}
+          {canDelete && <button onClick={confirmDelete.onClick} title="Delete"
             className={`flex items-center gap-1 rounded-full border p-3 text-sm font-bold transition ${confirmDelete.armed ? 'border-coral bg-coral px-4 text-white' : 'border-black/10 text-black/50 hover:border-coral hover:text-coral'}`}>
             <Trash2 className="size-4" />{confirmDelete.armed && 'Delete?'}
-          </button>
+          </button>}
         </div>
       </aside>
     </div>

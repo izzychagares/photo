@@ -9,7 +9,10 @@ export type Account = User & {
 export type ProfilePatch = { name?: string; birthday?: string | null; theme?: Theme }
 export type Birthday = User & { birthday: string; wishers: User[]; wishedByMe: boolean }
 export type Contact = { email?: string; phone?: string }
-export type Role = 'owner' | 'member'
+/** Space roles. Guests came in through an album or group link and only see albums they were invited to. */
+export type Role = 'owner' | 'member' | 'guest'
+/** The album's creator is its host: the only one who can invite people, change settings and moderate. */
+export type AlbumRole = 'host' | 'member'
 export type SpaceSummary = { id: string; name: string; emoji: string; role: Role; memberCount: number }
 export type Member = User & { username: string; role: Role }
 export type SpaceDetail = { id: string; name: string; emoji: string; role: Role; inviteCode: string | null; members: Member[] }
@@ -18,6 +21,8 @@ export type Person = { id: string; name: string; box: { x: number; y: number; w:
 export type Photo = {
   id: string; albumId: string; url: string; originalName: string; size: number; createdAt: number
   uploaderId: string | null; uploaderName: string | null; uploaderColor: string | null; uploaderAvatar: string | null; people: Person[]
+  /** hidden by the album's host: only the host and the uploader still see it */
+  hidden: boolean
 }
 export type FeedPhoto = Photo & {
   albumName: string; albumEmoji: string; likeCount: number; liked: boolean; saved: boolean
@@ -25,8 +30,40 @@ export type FeedPhoto = Photo & {
 export type AlbumSummary = {
   id: string; name: string; emoji: string; createdAt: number
   photoCount: number; contributorCount: number; covers: string[]
+  role: AlbumRole; locked: boolean; hostName: string | null; memberCount: number
+  /** chat messages waiting for approval (hosts only) */
+  pendingCount: number
 }
-export type Album = { id: string; name: string; emoji: string; createdAt: number; photos: Photo[] }
+/** Photos never need approval; chat messages can. */
+export type AlbumSettings = { locked: boolean; approveComments: boolean }
+export type Album = {
+  id: string; name: string; emoji: string; createdAt: number; photos: Photo[]
+  role: AlbumRole; host: User | null; members: User[]; memberCount: number; pendingMessages: number; settings: AlbumSettings
+}
+export type AlbumPatch = Partial<AlbumSettings> & { name?: string; emoji?: string }
+export type AlbumMembers = {
+  members: (User & { role: AlbumRole })[]
+  /** host only */
+  inviteCode: string | null
+  /** host only: people in the space who aren't in the album yet */
+  candidates: (User & { spaceRole: Role })[]
+}
+export type Message = {
+  id: string; body: string; status: 'approved' | 'pending'; createdAt: number
+  user: User | null; photo: { id: string; url: string } | null
+}
+export type GroupSummary = {
+  id: string; name: string; emoji: string; createdAt: number; hostName: string | null
+  role: AlbumRole; albumCount: number; covers: string[]
+}
+export type Group = {
+  id: string; name: string; emoji: string; role: AlbumRole; host: User | null
+  albums: AlbumSummary[]; memberCount: number
+  /** host only */
+  inviteCode: string | null; candidates: { id: string; name: string; emoji: string }[]
+}
+export type Invite = { kind: 'space' | 'album' | 'group'; name: string; emoji: string; spaceName: string; hostName: string | null; albumCount?: number }
+export type JoinResult = { spaceId: string; albumId?: string; groupId?: string; space: SpaceSummary }
 export type LeaderRow = User & { photoCount: number; thisWeek: number; albumCount: number }
 export type PersonSummary = { id: string; name: string; photoCount: number; coverUrl: string | null }
 
@@ -70,15 +107,41 @@ const httpApi = {
   wishBirthday: (userId: string) => req<void>(`/api/birthdays/${userId}/wish`, { method: 'POST' }),
   createSpace: (name: string, emoji: string) =>
     req<SpaceSummary>('/api/spaces', { method: 'POST', body: JSON.stringify({ name, emoji }) }),
-  joinSpace: (code: string) => req<SpaceSummary>('/api/spaces/join', { method: 'POST', body: JSON.stringify({ code }) }),
+  /** Any code: a space invite code, an album link or a group link. */
+  join: (code: string) => req<JoinResult>('/api/join', { method: 'POST', body: JSON.stringify({ code }) }),
+  /** What a code is for (works logged out). */
+  invite: (code: string) => req<Invite>(`/api/invites/${encodeURIComponent(code)}`),
   space: (id: string) => req<SpaceDetail>(`/api/spaces/${id}`),
   resetInviteCode: (id: string) => req<{ inviteCode: string }>(`/api/spaces/${id}/invite-code`, { method: 'POST' }),
   removeMember: (spaceId: string, userId: string) => req<void>(`/api/spaces/${spaceId}/members/${userId}`, { method: 'DELETE' }),
   albums: () => req<AlbumSummary[]>('/api/albums'),
   album: (id: string) => req<Album>(`/api/albums/${id}`),
-  createAlbum: (name: string, emoji: string) =>
-    req<{ id: string }>('/api/albums', { method: 'POST', body: JSON.stringify({ name, emoji }) }),
+  /** You host the albums you create. `addEveryone` invites the space's members (not guests). */
+  createAlbum: (name: string, emoji: string, addEveryone = false) =>
+    req<{ id: string }>('/api/albums', { method: 'POST', body: JSON.stringify({ name, emoji, addEveryone }) }),
+  updateAlbum: (id: string, patch: AlbumPatch) => req<void>(`/api/albums/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
   deleteAlbum: (id: string) => req<void>(`/api/albums/${id}`, { method: 'DELETE' }),
+  albumMembers: (id: string) => req<AlbumMembers>(`/api/albums/${id}/members`),
+  addAlbumMembers: (id: string, userIds: string[]) =>
+    req<{ added: number }>(`/api/albums/${id}/members`, { method: 'POST', body: JSON.stringify({ userIds }) }),
+  removeAlbumMember: (id: string, userId: string) => req<void>(`/api/albums/${id}/members/${userId}`, { method: 'DELETE' }),
+  resetAlbumLink: (id: string) => req<{ inviteCode: string }>(`/api/albums/${id}/invite-code`, { method: 'POST' }),
+  /** Host only: hide or unhide a photo. */
+  hidePhoto: (id: string, hidden: boolean) => req<void>(`/api/photos/${id}`, { method: 'PATCH', body: JSON.stringify({ hidden }) }),
+  messages: (albumId: string) => req<Message[]>(`/api/albums/${albumId}/messages`),
+  sendMessage: (albumId: string, body: string, photoId?: string) =>
+    req<{ id: string; status: Message['status'] }>(`/api/albums/${albumId}/messages`, { method: 'POST', body: JSON.stringify({ body, photoId }) }),
+  approveMessage: (id: string) => req<void>(`/api/messages/${id}/approve`, { method: 'POST' }),
+  deleteMessage: (id: string) => req<void>(`/api/messages/${id}`, { method: 'DELETE' }),
+  groups: () => req<GroupSummary[]>('/api/groups'),
+  group: (id: string) => req<Group>(`/api/groups/${id}`),
+  /** Only albums you host can go in a group. */
+  createGroup: (name: string, emoji: string, albumIds: string[]) =>
+    req<{ id: string }>('/api/groups', { method: 'POST', body: JSON.stringify({ name, emoji, albumIds }) }),
+  updateGroup: (id: string, patch: { name?: string; emoji?: string; albumIds?: string[] }) =>
+    req<void>(`/api/groups/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+  deleteGroup: (id: string) => req<void>(`/api/groups/${id}`, { method: 'DELETE' }),
+  resetGroupLink: (id: string) => req<{ inviteCode: string }>(`/api/groups/${id}/invite-code`, { method: 'POST' }),
   upload: (albumId: string, files: File[]) => {
     const fd = new FormData()
     files.forEach((f) => fd.append('photos', f))

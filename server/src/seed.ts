@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { nanoid } from "nanoid";
-import { AVATAR_DIR, db, UPLOAD_DIR } from "./db.ts";
+import { AVATAR_DIR, db, freshCode, UPLOAD_DIR } from "./db.ts";
 import { hashPassword } from "./auth.ts";
 
 function crc32(buf: Buffer) {
@@ -52,7 +52,7 @@ const palettes = [
 ];
 const sizes = [[800, 600], [600, 800], [800, 800], [900, 600]];
 
-for (const t of ["birthday_wishes", "saves", "likes", "photo_people", "people", "photos", "albums", "space_members", "spaces", "sessions", "users"]) db.exec(`DELETE FROM ${t}`);
+for (const t of ["messages", "album_group_members", "album_group_albums", "album_groups", "album_members", "birthday_wishes", "saves", "likes", "photo_people", "people", "photos", "albums", "space_members", "spaces", "sessions", "users"]) db.exec(`DELETE FROM ${t}`);
 for (const dir of [UPLOAD_DIR, AVATAR_DIR])
   for (const f of fs.readdirSync(dir)) if (f !== "avatars") fs.rmSync(path.join(dir, f));
 
@@ -74,12 +74,16 @@ users.forEach((u, i) =>
 
 const spaces = [
   { name: "Sorority Sisters", emoji: "💗", code: "SISTER", members: users, albums: [
-    { name: "Bid Day", emoji: "🎀", n: 12 }, { name: "Spring Formal", emoji: "✨", n: 9 }, { name: "Sisterhood Retreat", emoji: "🏕️", n: 7 }] },
-  { name: "Lisbon Crew", emoji: "🌊", code: "LISBON", members: [users[0], users[1]], albums: [{ name: "Lisbon Trip", emoji: "🌊", n: 8 }] },
+    // host = index into members; `without` = members not invited; flags are the host's settings
+    { name: "Bid Day", emoji: "🎀", n: 12, host: 0 },
+    { name: "Spring Formal", emoji: "✨", n: 9, host: 0, without: ["Jordan"], approveComments: 1 },
+    { name: "Sisterhood Retreat", emoji: "🏕️", n: 7, host: 1, locked: 1 }] },
+  { name: "Lisbon Crew", emoji: "🌊", code: "LISBON", members: [users[0], users[1]], albums: [{ name: "Lisbon Trip", emoji: "🌊", n: 8, host: 0 }] },
 ];
 const pick = <T,>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
 let t = Math.floor(Date.now() / 1000) - 20 * 86400;
 let total = 0;
+const albumIds: Record<string, string> = {};
 for (const sp of spaces) {
   const spaceId = nanoid(10);
   db.prepare("INSERT INTO spaces (id, name, emoji, invite_code, created_by) VALUES (?, ?, ?, ?, ?)").run(spaceId, sp.name, sp.emoji, sp.code, users[0].id);
@@ -90,9 +94,16 @@ for (const sp of spaces) {
   });
   // earlier members upload more, so the leaderboard has a story
   const weighted = sp.members.flatMap((u, i) => Array(Math.max(1, Math.round(6 - i * 1.5))).fill(u));
-  for (const a of sp.albums) {
+  for (const a of sp.albums as { name: string; emoji: string; n: number; host: number; without?: string[]; locked?: number; approveComments?: number }[]) {
     const albumId = nanoid(10);
-    db.prepare("INSERT INTO albums (id, space_id, name, emoji, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(albumId, spaceId, a.name, a.emoji, users[0].id, t);
+    const host = sp.members[a.host];
+    const inAlbum = sp.members.filter((u) => !a.without?.includes(u.name));
+    db.prepare(`INSERT INTO albums (id, space_id, name, emoji, created_by, created_at, invite_code, locked, approve_comments)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(albumId, spaceId, a.name, a.emoji, host.id, t, freshCode(), a.locked ?? 0, a.approveComments ?? 0);
+    inAlbum.forEach((u, i) => db.prepare("INSERT INTO album_members (album_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)")
+      .run(albumId, u.id, u === host ? "host" : "member", t + i));
+    albumIds[a.name] = albumId;
+    const weightedHere = weighted.filter((u) => inAlbum.includes(u));
     for (let i = 0; i < a.n; i++) {
       const [w, h] = pick(sizes);
       const [c1, c2, s] = pick(palettes);
@@ -102,10 +113,10 @@ for (const sp of spaces) {
       const photoId = nanoid(12);
       t += Math.floor(Math.random() * 30000);
       db.prepare(`INSERT INTO photos (id, album_id, uploaded_by, filename, original_name, mime, size, created_at)
-                  VALUES (?, ?, ?, ?, ?, 'image/png', ?, ?)`).run(photoId, albumId, pick(weighted).id, filename, `IMG_${1000 + i}.png`, buf.length, t);
+                  VALUES (?, ?, ?, ?, ?, 'image/png', ?, ?)`).run(photoId, albumId, pick(weightedHere).id, filename, `IMG_${1000 + i}.png`, buf.length, t);
       for (const pid of new Set(Array.from({ length: Math.floor(Math.random() * 3) }, () => pick(personIds))))
         db.prepare("INSERT INTO photo_people (photo_id, person_id) VALUES (?, ?)").run(photoId, pid);
-      for (const u of sp.members) if (Math.random() < 0.45) db.prepare("INSERT INTO likes (user_id, photo_id) VALUES (?, ?)").run(u.id, photoId);
+      for (const u of inAlbum) if (Math.random() < 0.45) db.prepare("INSERT INTO likes (user_id, photo_id) VALUES (?, ?)").run(u.id, photoId);
       total++;
     }
   }
@@ -113,6 +124,31 @@ for (const sp of spaces) {
 // Leo already sent Priya birthday wishes in the sorority space
 const sorority = (db.prepare("SELECT id FROM spaces WHERE invite_code = 'SISTER'").get() as any).id;
 db.prepare("INSERT INTO birthday_wishes (space_id, to_user, from_user, year) VALUES (?, ?, ?, ?)").run(sorority, users[2].id, users[1].id, new Date().getUTCFullYear());
+// Moderation and chat examples
+const byName = Object.fromEntries(users.map((u) => [u.name, u]));
+const newest = (album: string, notBy?: string) => (db.prepare(`SELECT id FROM photos WHERE album_id = ? AND uploaded_by != ? ORDER BY created_at DESC`)
+  .get(albumIds[album], notBy ?? "") as any).id as string;
+// One Bid Day photo is hidden by Maya.
+db.prepare("UPDATE photos SET hidden = 1 WHERE id = (SELECT id FROM photos WHERE album_id = ? ORDER BY created_at LIMIT 1)").run(albumIds["Bid Day"]);
+let mt = Math.floor(Date.now() / 1000) - 3 * 3600;
+const say = (album: string, who: string, body: string, photoId: string | null = null, status = "approved") =>
+  db.prepare("INSERT INTO messages (id, album_id, user_id, body, photo_id, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .run(nanoid(12), albumIds[album], byName[who].id, body, photoId, status, (mt += 420));
+const star = newest("Bid Day");
+say("Bid Day", "Priya", "obsessed with every single one of these 😭💗");
+say("Bid Day", "Leo", "who took this one?? the lighting 😍", star);
+say("Bid Day", "Maya", "me!! golden hour hits different");
+say("Bid Day", "Sam", "can we do a matching group pic at formal?");
+say("Bid Day", "Jordan", "YES. meet at the fountain at 6 🌸");
+say("Spring Formal", "Priya", "uploading mine tonight ✨");
+say("Spring Formal", "Sam", "does anyone have the one from the stairs?", null, "pending");
+say("Lisbon Trip", "Leo", "pastéis de nata count: 11 🥐");
+// One link for the semester: Maya's two albums
+const groupId = nanoid(10);
+db.prepare("INSERT INTO album_groups (id, space_id, name, emoji, created_by, invite_code) VALUES (?, ?, 'Spring Semester', '🌷', ?, 'SPRING26')")
+  .run(groupId, sorority, byName.Maya.id);
+for (const a of ["Bid Day", "Spring Formal"]) db.prepare("INSERT INTO album_group_albums (group_id, album_id) VALUES (?, ?)").run(groupId, albumIds[a]);
+
 console.log(`Seeded ${users.length} accounts, ${spaces.length} spaces, ${total} photos.`);
 console.log(`Log in as ${users.map((u) => u.username).join(" / ")} with password "${PASSWORD}".`);
-console.log(`Invite codes: ${spaces.map((s) => `${s.name} = ${s.code}`).join(", ")}`);
+console.log(`Invite codes: ${spaces.map((s) => `${s.name} = ${s.code}`).join(", ")}, group link Spring Semester = SPRING26`);
